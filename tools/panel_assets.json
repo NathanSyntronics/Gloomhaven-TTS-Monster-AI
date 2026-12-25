@@ -1,0 +1,532 @@
+[
+ {
+  "Type": 1,
+  "Name": "Fonts",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1785137125151946867/17CE13C819659BEFD29663308656B11B21A5C811/"
+ },
+ {
+  "Type": 0,
+  "Name": "Attack-W",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1019444160335234958/383031842C15BBF4A07639649ED0191F3BC961F9/"
+ },
+ {
+  "Type": 0,
+  "Name": "option.header",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1691647367272110432/0AB247600FF0D59D4AEE13117DA4FB489412AD97/"
+ },
+ {
+  "Type": 0,
+  "Name": "option.row",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1691647367272108923/3BFACF28BE4EB95718A65E34A2979AB480FE335C/"
+ },
+ {
+  "Type": 0,
+  "Name": "element.checkbox.false",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1691647321317707575/5C669F905FEA1F581A362EA8E9CD166CA6CED57C/"
+ },
+ {
+  "Type": 0,
+  "Name": "element.checkbox.true",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1691647367272105183/C6D3D021348DB6BFD891A871BC4EA6D78E11DDFD/"
+ },
+ {
+  "Type": 0,
+  "Name": "element.close",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1691647321317706979/A877AF6E9D184213AE72408651251933C037E136/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerBrute",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140264566/DC437F88C225F04C6CCE924EA4C3BB31FCD3F3A9/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerCragheart",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140272850/20C525FCF70B280811A95F2631CB8597B69FA32B/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerMindthief",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140273516/BC25E0469BCF4E7D7455FD1D8E5D983A64015CF9/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerScoundrel",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140274314/EBC76552C60E3E1281BBFAA96EF535709E0DDD71/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerDiviner",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/958605698971032961/FC87136CA9193E423627CF26F69CA9E9C166FACB/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerTinkerer",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140275444/E0B72DC69A07699D5DB852D63155F502989283E0/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerSpellweaver",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/83722391140274964/143D5F8B9F7C47FB83BBAF900BE9FDFA368CE513/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerHatchet",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1023946882429626180/E31CBEE29EFDC7A723ED10EEDDE769A2597A6483/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerRed Guard",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1023946882429627820/0C301D833410A3167A541E18EE679DC84639E1F9/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerVoidwarden",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1023946882429633403/27CCE91CC914E113FA5D4C32866442D7B14819A5/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerDemolitionist",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1023946882429620732/8AF086FA26F0D1B4F594701608942D5853B8C63A/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerBeast Tyrant",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138553938610861/F8B7EF453D80232795BDE36FA070AE3F32D115EE/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerBerserker",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762281835723/8A322E4924315CA590305543DF46896F89E22535/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerDoomstalker",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138553939035626/893D92412263CE1A9C4E257D03A298E4586F6F6B/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerElementalist",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762291579437/6A1873B7FB1DB0F7D379A6628F6166B529180B1D/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerNightshroud",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762281738085/65B88B611F776E7FD2334409D404E4C750A33934/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerPlagueherald",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762291876706/8A821E683D786FFA0F04A9AA2A947F85778ADBC2/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerQuartermaster",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762291809141/D48BD51510E9C15C05E726BF750EEA0B5A6BA3D0/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerSoothsinger",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138762291715667/2D2D8638E8721C86EF0A38C230C8CD73CF6A61CC/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerSummoner",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/930432409048775148/48101BC74B8653EFB2C5BF3C5C814121FA3D5735/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerSunkeeper",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/2439138553938828796/730FE7530468D1BBA8D74FFC1316FB47C52301E5/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerBladeswarm",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/957469956542531294/89F4466B4A39A27032CA047ECFAC19131AE103BD/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Ancient Artillery",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075790738/993479463520298E911DB4BFB7CD732FA29344A7/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Bandit Archer",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075790807/F181B084F5CA91BC0E0F75C682C6993C4BCBDA43/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-City Archer",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791235/1B01BBBC4EF8BE68D12391AAED6309BF39833FA3/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Inox Archer",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792236/3D8BA2902D7920E02B3782DA0E379442601DA1C8/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Aesther Ashblade",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075790596/A723A4F1B5F6E9149A6C69D89AC29FF30492247C/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Cave Bear",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791165/8FF711ADA7941FCD8D0140ABB92C583D0D63D492/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Cultist",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791401/EA5104067C832F25EF2F4B942BFD100145A59242/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Deep Terror",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791552/184035C5C279758683B0FEBE09ED6F2E84F3C75B/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Earth Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791625/0B37CFE711F4D78EDB480B97A9E9E89729B9504E/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Flame Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791754/C8F7BB8EE2F9747B4826628B0DAB088D2D326476/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Frost Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791890/5C58977413D62D16B899D929F6C267C062F7D87C/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Giant Viper",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791955/BAB43543950168C20BE643F1C465593BC02031BE/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Bandit Guard",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075790950/BC8FF7FAC787DC1F0587EEDED3B34FCBCAEFCA35/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-City Guard",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791313/23008484069CCEA8F4734134256A5CD4741D6EDE/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Inox Guard",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792402/0735AB9615F4D5A48634258D08E3EF07E9423230/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Harrower Infester",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792028/450134CD91ED41181881969207CEF1CE2A8D0E52/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Hound",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792088/9B6639C6009C97C81461B05E4C14D4746333DFE0/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Black Imp",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791022/1875A69A635FA600DD918608392AD36182F62F43/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Forest Imp",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075791818/A81BB0DF31AE70905511E33A557D8F3B74A65E36/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Living Bones",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792631/D652524FDD5CD95C47CCCFB1374FD586457C2F10/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Living Corpse",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792695/499848E84DB9E2501DA0FE91B4AF19FA503048D2/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Living Spirit",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792760/5A8E8CDC94499E6FDF9537E6267E0C2A7E070A1F/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Lurker",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792821/D2EE06A46938B05DCAB369DE964C17739DB6D65A/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Night Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793046/7935292BB62942797F22234A7712540437C1BEA0/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Ooze",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793113/F1D318278D58D232862264C8905E2FED7509EC57/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Rending Drake",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793261/01D0635E65793BBD00B658704A4A5FC236A4D467/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Valrath Savage",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075794357/9A96CE3508EDE74CD1E1DDB1BFC3E55D679650D9/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Savvas Icestorm",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793326/74D5786298803BAFE1C56EE458B3B7D5221C79A3/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Savvas Lavaflow",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793395/7C7800FCE74AB093DB432EBE133E8AB24EF075D2/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Aesther Scout",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075790673/5BD04C7C21C652AB81775BB82E89D937A8C8058A/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Vermling Scout",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075794517/59283ED2501E794483DBD15D29AAC02A25176969/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Inox Shaman",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075792482/7561A8A88E15E1466B4F57227E998ADC7FD8035D/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Vermling Shaman",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075794584/6EC02A7469FEE833FA7F3C4DE8B95F32F6BDB20A/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Spitting Drake",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793533/A3146223C8B533BAE33DC44EC0D3C352F3268E3D/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Stone Golem",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793676/7DC70CFB746F0BBEB27E87448DEE04D6B62EF745/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Sun Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075793740/29F986B3E91A9374FAD51F1D1C951A967B8D3CF0/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Valrath Tracker",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075794425/01417DD16099A21D59AB09FCE89508725CD2C283/"
+ },
+ {
+  "Type": 0,
+  "Name": "Enemy-Icon-Wind Demon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1688272925075794648/D429CD2EBC04580DD1E889DEC223CB870F9F9191/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Ghost Falcon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030764272/AF30587F2775B3DE6877EFAFEEDBAB51369B3EC8/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Twilight Archon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030765177/ADD954CEFA0E646FDFB6E42C75B19F107FB660A6/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Rat Swarm",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030806471/E6DB6DAB1A722D5A06BACDB3BE46AADF08218693/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Monstrous Rat",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030836914/7469CDF38A72BD71C7245FE8081C7603B741780B/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Rat King",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030930014/9E50D8FD88BB50DDD1DD23B4BBB6B62279557B02/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Decoy",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030772154/442076CACA06C998547D1C2DEB5D6D1C2396FDBE/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Battle Bot",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030771837/9C687AA886B564965E669E81697A97ECD18D6BB5/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Kill Bot",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030772368/42DECDDB642856B4AB4931A3D2F87ADFFB963348/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Mystic Ally",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030768817/5D26CB00D3B62D60B6D93CC1071549B4F909109F/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Burning Avatar",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030768074/1A02ECC858BDCEDEF4276762CA6EAEDD041987E8/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Tattered Wolf",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030732885/FE218640950343E70F7032464B2248761D1ED7E3/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Green Adder",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1839182035475281564/E6C1A7E193C7D0B65D9A3221C6A156ABBBBBF1AD/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Red Falcon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030730308/5408B41606CCF09AD5403C017562D1C8371464B7/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Swamp Alligator",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030732210/FF8739D87337AB8E0E703144BA77E9B6B10292AF/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Monolith",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030729009/8FFD392915D52A8E1D39E5C7471010231FA06015/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Wind Totem",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030733454/31F3B697E33CADF189813C5F5C7BA9D326D5C88B/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Spirit Banner",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1839182035475281789/82DFB964C277E06E36B0768CF9A9FB13E10A90E6/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Battle Boar",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030778271/55F5E6BE9028EF60CB94A99B0EF722B666784985/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-War Hawk",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030779317/DCCA9EF11FE508CFAB9F4308C4A9A3CC5AAB2800/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Vicious Jackal",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030779120/C89590FC6BDFA70A86CA9B7E1B248BF137724EA0/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Giant Toad",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030778580/865C3210ADBF4B681D287DEC3B921A2832E34955/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Spitting Cobra",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1839182035475269419/3F9D3BFBB23916C46655BB4CA78737E8E73E4FCF/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Skeleton",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030751491/CF57CA633CFCC66C0DBA5A81E068A6F09C7A5987/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Jade Falcon",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030750186/3CAEFB4B9C5E3F511C6025BAC0670663A6514541/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Steel Construct",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030751923/49643C1F43D2DA29369EE3CDBBF3A0171AA4B22A/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Warrior Spirit",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030750885/C136AB744EA71AE3AF7F01159510D942D20E1CE7/"
+ },
+ {
+  "Type": 0,
+  "Name": "TrackerSawbones",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/930432409048870630/E31FDC507E4C89D0868185DE4011D8ABEABBDCD5/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Iron Beast",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030785059/8BDC44FA19B502C56CD81890C95FE0DE5FE002B3/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Thorn Shooter",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030789339/4A06A757EABEA4632544BD8B4763DAD7920CD233/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Shadow Wolf",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030788859/0C7EBA9D8A05A24395D52DC8E23C3EF0B0A27AEB/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Lava Golem",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030786490/34351FE208B839536328CF48B809BD38475050D7/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Bat Swarm",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030784350/A7296512C84EBA87D446F21440A70EFF8BA7CEE1/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Living Bomb",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030788145/65212512933B632816DE5D4B0C1EE2C3F6BB8EA2/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Slime Spirit",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1839182035475258686/0EE35DD3B3E07F0626595270B989F5C7995E4B65/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Rock Colossus",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030788612/D70849066FDAFA4DE49EB99F6F86678AA2538B35/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Healing Sprite",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030784812/7FD20EE9D887AE139CF0F8E456FB61E73585CABF/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Nail Spheres",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030788392/A303595887BAF6352C3C939BC7B6E990C21AE45F/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Void Eater",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030789568/93AA35D16149556A8839C500FC091CBD9D5A8FB5/"
+ },
+ {
+  "Type": 0,
+  "Name": "Summon-Black Unicorn",
+  "URL": "https://steamusercontent-a.akamaihd.net/ugc/1812159972030784576/94AFBB654DC97B8FCB204172DF4374567A977DB2/"
+ }
+]

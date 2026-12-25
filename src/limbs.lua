@@ -1,0 +1,538 @@
+-- ============================================================================
+-- GLIEDER
+--
+-- Die Figuren des Pakets bestehen ab Ausgabe 4 aus Einzelteilen: Das Objekt selbst ist nur das Plättchen, Rumpf, Kopf, Arme, Beine, Waffen und
+-- Flügel sind angehängte Modelle. Das Skript setzt Lage und Drehung dieser Teile Bild für Bild (rig.lua rechnet die Haltungen aus). Wo das Spiel
+-- das nicht zulässt, bleiben die Figuren steif und werden als Ganzes bewegt (motion.lua).
+-- ============================================================================
+
+local R = (function()
+--@include rig.lua
+end)()
+
+local STEP = 0.001             -- Teil k ist um k Tausendstel größer als die Figur: daran erkennt es der Würfel wieder
+local TINY = 0.01              -- Sterne und Kette warten auf ein Hundertstel geschrumpft auf ihren Einsatz
+local BUDGET = 0.0018          -- so viele Sekunden je Bild dürfen Bewegungen kosten, die nur schön aussehen ...
+local MOST = 0.006             -- ... und so viele die übrigen. Wer nicht drankommt, ist im nächsten Bild als Erster an der Reihe
+local figs, asked = {}, {}     -- GUID -> bewegliche Figur; GUID -> Versuche, sie dazu zu machen
+local rigs = {}                -- Textform -> Skelett
+local form, stiff = nil, false -- wie das Spiel drei Zahlen haben will; true = es lässt Teile gar nicht bewegen
+local running = false
+
+--- Stoppuhr; das Spiel gibt nicht immer eine Zahl zurück
+local function clock()
+  local ok, t = pcall(function() return os.clock() + 0 end)
+  return ok and t or nil
+end
+
+local function rigOf(text)
+  if not rigs[text] then
+    local rig = R.read(text)
+    -- was sich von selbst regt, auch wenn nichts los ist
+    for _, p in ipairs(rig.parts) do
+      if p.name:match("^wing") or p.name:match("^c%d+$") or p.name:match("^spin") or p.name:match("^ring") or p.name:match("^t%d") or p.name:match("^serp") or p.name == "whirl" or p.name == "flag" or p.name == "ball" or p.name == "saw" then rig.restless = true end
+    end
+    if rig.kind == "wild" and rig.at.head then rig.restless = true end
+    rigs[text] = rig
+  end
+  return rigs[text]
+end
+
+local function put(t, field, x, y, z)
+  if form == 1 then return t.set(field, Vector(x, y, z)) elseif form == 2 then return t.set(field, { x, y, z }) end
+  return t.set(field, { x = x, y = y, z = z })
+end
+local function got(t, field)
+  local v = t.get(field)
+  return (v.x or v[1]) + 0, (v.y or v[2]) + 0, (v.z or v[3]) + 0
+end
+
+--- Lassen sich Teile bewegen, und in welcher Form nimmt das Spiel die Zahlen an? Einmal am ersten Teil ausprobieren
+local function probe(t)
+  for f = 1, 3 do
+    form = f
+    local ok, good = pcall(function()
+      put(t, "localPosition", 0.013, 0.007, 0.011)
+      local x, y, z = got(t, "localPosition")
+      put(t, "localEulerAngles", 10, 20, 30)
+      local a, b, c = got(t, "localEulerAngles")
+      return math.abs(x - 0.013) + math.abs(y - 0.007) + math.abs(z - 0.011) < 0.002 and math.abs(a - 10) + math.abs(b - 20) + math.abs(c - 30) < 1
+    end)
+    pcall(function()
+      put(t, "localPosition", 0, 0, 0)
+      put(t, "localEulerAngles", 0, 0, 0)
+    end)
+    if ok and good then return true end
+  end
+  form = nil
+  return false
+end
+
+--- Nummer des Teils aus seinem Maßstab
+local function numberOf(size)
+  if size < 0.5 then size = size / TINY end
+  local k = (size - 1) / STEP
+  local n = math.floor(k + 0.5)
+  return n >= 1 and n <= 60 and math.abs(k - n) < 0.35 and n or nil
+end
+
+--- Die Teile einer Figur: { [Nummer] = Transform }, wie viele es sind und { [Nummer] = GameObject }
+local function collect(o, want)
+  local nodes, found, bodies, layer = {}, 0, {}, o.getChildren() or {}
+  for _ = 1, 2 do
+    local loose, deeper = {}, {}
+    for _, go in ipairs(layer) do
+      local t, size = nil, nil
+      pcall(function()
+        t = go.getComponent("Transform")
+        size = got(t, "localScale")
+      end)
+      local n = size and numberOf(size)
+      if n and n <= want and not nodes[n] then nodes[n], bodies[n], found = t, go, found + 1 elseif t and size then loose[#loose + 1] = { t, go } end
+      pcall(function() for _, g in ipairs(go.getChildren() or {}) do deeper[#deeper + 1] = g end end)
+    end
+    if found == want then break end
+    -- im gespeicherten Spiel war ein Teil gerade gestaucht: dann gilt die Reihenfolge
+    if found > 0 and #layer == want then
+      for n = 1, want do
+        local l = not nodes[n] and table.remove(loose, 1)
+        if l then nodes[n], bodies[n], found = l[1], l[2], found + 1 end
+      end
+      break
+    end
+    if found > 0 or #deeper == 0 then break end
+    layer = deeper
+  end
+  return nodes, found, bodies
+end
+
+--- Alle Kollisionskörper eines Teils
+local function solidsOf(go, list, depth)
+  for _, c in ipairs(go.getComponents() or {}) do if tostring(c.name):find("Collider") then list[#list + 1] = c end end
+  if depth > 0 then for _, g in ipairs(go.getChildren() or {}) do solidsOf(g, list, depth - 1) end end
+  return list
+end
+
+-- Zwei Arten, einen Kollisionskörper unwirksam zu machen: abschalten oder in einen bloßen Fühler verwandeln
+local WAYS = { { "enabled", false }, { "isTrigger", true } }
+local way = 1
+
+--- Alle Teile einer Figur auf Art w unwirksam machen, w = 0: alle wieder fest. Rückgabe: hat es geklappt?
+local function soften(f, w)
+  local all = true
+  for _, go in pairs(f.bodies) do
+    for _, c in ipairs(solidsOf(go, {}, 1)) do
+      for i, kind in ipairs(WAYS) do
+        local field, goal = kind[1], kind[2]
+        if i ~= w then goal = not goal end
+        local ok, is = pcall(c.get, field)
+        if ok and is ~= goal then
+          pcall(c.set, field, goal)
+          ok, is = pcall(c.get, field)
+        end
+        if i == w and (not ok or is ~= goal) then all = false end
+      end
+    end
+  end
+  return all
+end
+
+--- Nennt das Spiel noch vernünftige Maße für die Figur? Ein abgeschalteter Kollisionskörper zählt vielleicht als Punkt in der Mitte der Welt
+local function sane(o)
+  local ok, good = pcall(function()
+    local b, p = o.getBounds(), o.getPosition()
+    local function near(c, size, q) return math.abs(c - q) + size / 2 < 3 end
+    return near(b.center.x, b.size.x, p.x) and near(b.center.z, b.size.z, p.z) and b.center.y - b.size.y / 2 > p.y - 0.8
+  end)
+  return not ok or good
+end
+
+--- Arme, Beine und Waffen sollen durch alles hindurchgehen: Ihre winzigen Kollisionskörper würden sonst Nachbarn anstoßen oder unter den Tisch
+--- geraten und die Figur hochdrücken. Nur der Körper des ganzen Gegenstands bleibt fest. Beim Laden entstehen sie vielleicht erst später und das
+--- Spiel schaltet sie vielleicht wieder ein, deshalb wird immer wieder nachgesehen. Rückgabe: false, wenn es nicht geht
+local function loosen(f, o)
+  if Time.time < f.look then return true end
+  f.looks = f.looks + 1
+  f.look = Time.time + (f.looks < 8 and 0.8 or 10)
+  local ok, good = pcall(function()
+    while WAYS[way] do
+      local done = soften(f, way)
+      if done and sane(o) then return true end
+      soften(f, 0)
+      -- stimmen die Maße auch so nicht, liegt es nicht an den Teilen
+      if done and not sane(o) then return soften(f, way) end
+      way = way + 1
+    end
+    return false
+  end)
+  return not ok or good
+end
+
+--- Spiegelt das Spiel die Modelle beim Einlesen? Neben jedem Plättchen liegen zwei winzige Splitter bei +x und +z, dadurch ist die Mitte des
+--- sichtbaren Kastens immer dorthin verschoben
+local votes = { x = 0, z = 0 }
+local function measureMirror(o)
+  local ok, x, z = pcall(function()
+    local b, s = o.getVisualBoundsNormalized(), o.getScale().x
+    local d = b.offset
+    if not d or math.abs(d.y or d[2] or 0) < 0.02 then
+      local p = o.getPosition()
+      d = { x = b.center.x - p.x, y = b.center.y - p.y, z = b.center.z - p.z }
+    end
+    -- die Mitte liegt bestimmt über dem Boden: daran ist zu sehen, wie herum der Abstand gemeint ist
+    local sign = d.y >= 0 and 1 or -1
+    return d.x * sign / s, d.z * sign / s
+  end)
+  if not ok or not x or math.abs(x) < 0.03 or math.abs(z) < 0.03 then return end
+  votes.x, votes.z = votes.x + (x > 0 and 1 or -1), votes.z + (z > 0 and 1 or -1)
+  state.mirror = { x = votes.x >= 0 and 1 or -1, z = votes.z >= 0 and 1 or -1 }
+end
+local function mirror() return state.mirror or { x = -1, z = 1 } end
+
+--- Haltung auf die Teile übertragen; gesetzt wird nur, was sich geändert hat
+local function apply(f, st)
+  f.now = st
+  local m = mirror()
+  local out = R.place(f.rig, R.finish(f.rig, st, Time.time + f.shift, f.sign))
+  for k, q in ipairs(out) do
+    local t, was = f.nodes[k], f.last[k]
+    if t then
+      if not was then
+        was = { 9, 9, 9, 999, 999, 999, 0, 0, 0 }
+        f.last[k] = was
+      end
+      local x, y, z = q.x * m.x, q.y, q.z * m.z
+      local a, b, c = R.euler(q.q, m.x, m.z)
+      if math.abs(x - was[1]) + math.abs(y - was[2]) + math.abs(z - was[3]) > 0.0008 then
+        put(t, "localPosition", x, y, z)
+        was[1], was[2], was[3] = x, y, z
+      end
+      if math.abs(a - was[4]) + math.abs(b - was[5]) + math.abs(c - was[6]) > 0.08 then
+        put(t, "localEulerAngles", a, b, c)
+        was[4], was[5], was[6] = a, b, c
+      end
+      if math.abs(q.s1 - was[7]) + math.abs(q.s2 - was[8]) + math.abs(q.s3 - was[9]) > 0.0008 then
+        local s = 1 + k * STEP
+        put(t, "localScale", q.s1 * s, q.s2 * s, q.s3 * s)
+        was[7], was[8], was[9] = q.s1, q.s2, q.s3
+      end
+    end
+  end
+end
+
+--- Steckbrief für die Fehlersuche: Was sagt das Spiel zu den Teilen der ersten Figur? Steht nur im Spielstand
+local function describe(o, found, want)
+  local known = state.facts.limbs
+  if known and (found < want or known:sub(1, 2) == "ok") then return end
+  local t = { (found == want and "ok " or "only ") .. found .. " of " .. want .. " parts, form " .. tostring(form) .. ", way " .. way }
+  pcall(function()
+    local list = o.getChildren() or {}
+    t[2] = #list .. " children"
+    for i = 1, math.min(3, #list) do
+      local go, names, size = list[i], {}, "?"
+      for j, c in ipairs(go.getComponents() or {}) do names[j] = tostring(c.name) end
+      pcall(function() size = string.format("%.4f", (got(go.getComponent("Transform"), "localScale"))) end)
+      t[#t + 1] = tostring(go.name) .. " " .. size .. " " .. table.concat(names, "+") .. " > " .. #(go.getChildren() or {})
+    end
+  end)
+  pcall(function()
+    local d = o.getVisualBoundsNormalized().offset
+    t[#t + 1] = string.format("offset %.3f %.3f %.3f", d.x, d.y, d.z)
+  end)
+  pcall(function()
+    local b, p = o.getBounds(), o.getPosition()
+    t[#t + 1] = string.format("box %.2f %.2f %.2f, foot %.2f", b.size.x, b.size.y, b.size.z, b.center.y - b.size.y / 2 - p.y)
+  end)
+  state.facts.limbs = table.concat(t, "; "):sub(1, 700)
+end
+
+--- Das Spiel macht nicht mit: ab jetzt bewegen sich auch diese Figuren nur als Ganzes
+function Limbs.giveUp()
+  stiff = true
+  say(tx("limbs_stiff"), GREY)
+  Limbs.rest()
+end
+
+--- Neuer Versuch, wenn die Spieler den Schalter wieder auf bewegliche Glieder stellen
+function Limbs.again() stiff, asked, way = false, {}, 1 end
+
+--- Bewegliche Figur zu einem Objekt oder nil
+function Limbs.of(o)
+  if o == nil or not state.motion or not state.limbs then return nil end
+  local f = figs[o.getGUID()]
+  return f and f.o == o and f or nil
+end
+
+--- Aus einer Figur mit Einzelteilen eine bewegliche machen. text = Skelett in Textform
+function Limbs.attach(o, text)
+  if stiff or not state.motion or not state.limbs or not text or text == "" then return nil end
+  local guid = o.getGUID()
+  local f = figs[guid]
+  if f and f.o == o then return f end
+  local a = asked[guid]
+  if not a or a.o ~= o then
+    a = { o = o, n = 0, next = 0 }
+    asked[guid] = a
+  end
+  if Time.time < a.next then return nil end
+  if a.n > 15 then
+    -- keine einzige Figur gibt ihre Teile her
+    if not form then Limbs.giveUp() end
+    return nil
+  end
+  a.n, a.next = a.n + 1, Time.time + 0.4 + 0.25 * a.n
+  local rig = rigOf(text)
+  local ok, nodes, found, bodies = pcall(collect, o, #rig.parts)
+  if not ok or found < #rig.parts then
+    if a.n > 5 then describe(o, ok and found or 0, #rig.parts) end
+    return nil
+  end
+  f = { bodies = bodies, looks = 0, look = 0 }
+  if not loosen(f, o) or not form and not probe(nodes[1]) then return Limbs.giveUp() end
+  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = {}, now = {}, mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * 20, drawn = 0 }
+  asked[guid], figs[guid] = nil, f
+  describe(o, found, #rig.parts)
+  measureMirror(o)
+  if state.down[guid] then f.down, f.home = true, f.kind.stance(rig, "down") end
+  try(apply, f, f.home)
+  Limbs.run()
+  return f
+end
+
+--- Bewegung abspielen: keys = Folge von Haltungen, seconds = Dauer
+function Limbs.play(f, keys, seconds)
+  loosen(f, f.o)
+  keys[1] = { 0, f.now } -- von der augenblicklichen Haltung aus, damit nichts springt
+  f.clip = { keys = keys, since = Time.time, time = seconds }
+  Limbs.run()
+end
+
+--- Grundhaltung nach den Zuständen: "" = keiner
+function Limbs.mood(f, name, stars, bonds)
+  if f.down then name, stars, bonds = "down", false, false end
+  f.want.stars, f.want.bonds = stars and 1 or 0, bonds and 1 or 0
+  if f.mood == name then return end
+  f.mood = name
+  f.home = name == "" and {} or f.kind.stance(f.rig, name)
+  if not f.clip and not f.walking then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.45) end
+end
+
+--- Richtung im Raum in die Richtungen der Figur umrechnen
+local function toFigure(f, ux, uz)
+  local a, m = math.rad(f.o.getRotation().y), mirror()
+  return m.x * (ux * math.cos(a) - uz * math.sin(a)), m.z * (ux * math.sin(a) + uz * math.cos(a))
+end
+
+function Limbs.attack(f, ranged, seconds) Limbs.play(f, f.kind.attack(f.rig, f.home, ranged), seconds) end
+function Limbs.hit(f, ux, uz, seconds)
+  local bx, bz = toFigure(f, ux, uz)
+  Limbs.play(f, f.kind.hit(f.rig, f.home, bx, bz), seconds)
+end
+function Limbs.fall(f, ux, uz, seconds)
+  local bx, bz = toFigure(f, ux, uz)
+  local keys = f.kind.die(f.rig, f.home, bx, bz)
+  f.down, f.mood, f.home = true, "down", keys[#keys][2]
+  f.want.stars, f.want.bonds = 0, 0
+  Limbs.play(f, keys, seconds)
+end
+function Limbs.rise(f, seconds)
+  f.down, f.mood, f.home = false, "", {}
+  Limbs.play(f, { { 0 }, { 1, f.home } }, seconds)
+end
+function Limbs.cheer(f)
+  local up = {}
+  for k, v in pairs(f.home) do up[k] = v end
+  up.y = (up.y or 0) + 0.13
+  if f.rig.kind == "man" then up.chest, up.head = R.turn(-9), R.turn(-14) end
+  Limbs.play(f, { { 0 }, { 0.4, up, "out" }, { 1, f.home } }, 0.55)
+end
+
+-- so viele Doppelschritte (oder Hüpfer, Wellen) macht eine Figur auf einem Feld
+local PACE = { hop = 0.5, glide = 0.5, slither = 0.6, swarm = 0.5, fly = 0.5, heavy = 0.75, shamble = 0.75 }
+--- Laufen: way = zurückgelegte Felder, w = 0 bis 1, wie weit die Figur schon im Tritt ist
+function Limbs.stride(f, way, w)
+  if not f.walking then
+    f.walking, f.clip, f.before = true, nil, f.now
+    loosen(f, f.o)
+  end
+  local st = f.kind.walk(f.rig, f.home, way * (PACE[f.rig.style.move or f.rig.style.walk or ""] or 1))
+  try(apply, f, w < 1 and R.blend(f.rig, f.before, st, w) or st)
+end
+function Limbs.halt(f)
+  f.walking, f.before = false, nil
+  if not f.clip then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.22) end
+end
+
+--- Zeichen für gelähmt und gefesselt wachsen oder schrumpfen
+local function signs(f, dt)
+  local busy = false
+  for k, want in pairs(f.want) do
+    local is = f.sign[k]
+    if is ~= want then
+      f.sign[k] = want > is and math.min(want, is + 3 * dt) or math.max(want, is - 3 * dt)
+      busy = true
+    end
+  end
+  return busy
+end
+
+--- Der Reihe nach, wer am längsten gewartet hat zuerst, bis die Zeit um ist
+local function inTurn(list, seconds, least, fn)
+  table.sort(list, function(a, b) return a.drawn < b.drawn end)
+  local since = clock()
+  for n, f in ipairs(list) do
+    f.drawn = Time.time
+    try(fn, f)
+    local now = clock()
+    if n >= least and (not since or not now or now - since > seconds) then break end
+  end
+end
+local function playOn(f)
+  local c = f.clip
+  local u, last = (Time.time - c.since) / c.time, c.keys[#c.keys][2]
+  if u < 1 then return apply(f, R.at(f.rig, c.keys, u)) end
+  f.clip = nil
+  apply(f, last)
+  -- inzwischen gilt eine andere Grundhaltung
+  if last ~= f.home then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.4) end
+end
+local function stir(f) apply(f, f.now) end
+
+--- Ein Bild weiter. Rückgabe: gibt es noch etwas zu tun?
+local before = 0
+function Limbs.step()
+  local now, acting, idle, any, due = Time.time, {}, {}, false, nil
+  local dt = math.min(0.1, now - before)
+  before = now
+  for guid, f in pairs(figs) do
+    if f.o == nil then figs[guid] = nil else
+      any = true
+      if f.looks < 8 and now >= f.look then due = f end
+      local grows = signs(f, dt)
+      if f.clip then acting[#acting + 1] = f
+      elseif not f.walking then
+        if grows then try(stir, f)
+        elseif not f.down and (f.rig.restless or f.mood == "stun" or f.mood == "bound") then idle[#idle + 1] = f end
+      end
+    end
+  end
+  if due and not loosen(due, due.o) then
+    Limbs.giveUp()
+    return false
+  end
+  if #acting > 0 then inTurn(acting, MOST, 2, playOn) end
+  -- Flügelschlag, Kreisen, Wanken
+  if #idle > 0 then inTurn(idle, BUDGET, 1, stir) end
+  return any
+end
+function Limbs.run()
+  if running then return end
+  running = true
+  before = Time.time
+  local function frame()
+    if Limbs.step() and state.motion then Wait.frames(frame, 1) else running = false end
+  end
+  Wait.frames(frame, 1)
+end
+
+--- Alles in Ruhehaltung (Animationen abgeschaltet)
+function Limbs.rest()
+  for _, f in pairs(figs) do
+    f.sign = { stars = 0, bonds = 0 }
+    if f.o ~= nil then pcall(apply, f, {}) end
+  end
+  figs, asked = {}, {}
+end
+function Limbs.forget(guid) figs[guid], asked[guid] = nil, nil end
+
+--- Lage der Teile für ein Abbild einer besiegten Figur in ihre gespeicherten Daten schreiben
+function Limbs.freeze(f, children)
+  local m = mirror()
+  local out = R.place(f.rig, R.finish(f.rig, f.home, Time.time + f.shift, nil))
+  for i, c in ipairs(children or {}) do
+    local t = c.Transform or {}
+    local k = numberOf(t.scaleX or 0) or i
+    local q = out[k]
+    if q then
+      local a, b, d = R.euler(q.q, m.x, m.z)
+      local s = 1 + k * STEP
+      c.Transform = { posX = q.x * m.x, posY = q.y, posZ = q.z * m.z, rotX = a, rotY = b, rotZ = d, scaleX = q.s1 * s, scaleY = q.s2 * s, scaleZ = q.s3 * s }
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- Teile im Spielstand
+
+--- Angehängtes Teil k als Daten. part = Adresse oder { Adresse, Bild }
+local function childOf(k, part, own)
+  local mesh, image, sign = part, own.image, type(part) == "table"
+  if sign then mesh, image = part[1], part[2] end
+  local s = (1 + k * STEP) * (sign and TINY or 1)
+  return { GUID = string.format("%06x", 0xa00000 + k), Name = "Custom_Model", Transform = { posX = 0, posY = 0, posZ = 0, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s },
+    Nickname = "", Description = "", GMNotes = "", AltLookAngle = { x = 0, y = 0, z = 0 }, ColorDiffuse = { r = 1, g = 1, b = 1 }, LayoutGroupSortIndex = 0, Value = 0, Locked = false, Grid = false, Snap = false,
+    IgnoreFoW = false, MeasureMovement = false, DragSelectable = true, Autoraise = true, Sticky = true, Tooltip = true, GridProjection = false, HideWhenFaceDown = false, Hands = false,
+    CustomMesh = { MeshURL = mesh, DiffuseURL = image, NormalURL = "", ColliderURL = own.speck or own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 0,
+      CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true },
+    LuaScript = "", LuaScriptState = "", XmlUI = "" }
+end
+function Limbs.children(own)
+  if not own.rig or not own.parts then return nil end
+  local list = {}
+  for k, part in ipairs(own.parts) do list[k] = childOf(k, part, own) end
+  return list
+end
+
+--- Adressen der Teile einer Vorlage: Liste für own.parts und Kollisionskörper der Teile; nil = die Vorlage ist unvollständig
+function Limbs.read(o, text)
+  local want, parts, speck = #rigOf(text).parts, {}, nil
+  local ok, children = pcall(function() return o.getData().ChildObjects end)
+  if not ok or type(children) ~= "table" or #children < want then return nil end
+  local image = nil
+  pcall(function() image = o.getCustomObject().diffuse end)
+  for i, c in ipairs(children) do
+    local m = c.CustomMesh or {}
+    local k = numberOf((c.Transform or {}).scaleX or 0) or i
+    if k <= want and (m.MeshURL or "") ~= "" then
+      parts[k] = (m.DiffuseURL or "") ~= (image or "") and { m.MeshURL, m.DiffuseURL } or m.MeshURL
+      speck = speck or m.ColliderURL
+    end
+  end
+  for k = 1, want do if not parts[k] then return nil end end
+  return parts, speck
+end
+
+-- ---------------------------------------------------------------- Vorführung
+
+--- Alle Bewegungen einer Figur nacheinander, zum Ansehen und Ausprobieren. Rückgabe: Dauer in Sekunden
+function Limbs.show(f)
+  local t = 0
+  local function at(seconds, fn)
+    Wait.time(function() if Limbs.of(f.o) == f then try(fn) end end, t + 0.01)
+    t = t + seconds
+  end
+  local since = 0
+  at(2.4, function()
+    since = Time.time
+    local function frame()
+      local d = Time.time - since
+      if Limbs.of(f.o) ~= f then return end
+      if d < 2.1 then
+        Limbs.stride(f, d / 0.55, math.min(1, d / 0.15))
+        Wait.frames(frame, 1)
+      else Limbs.halt(f) end
+    end
+    frame()
+  end)
+  at(1.5, function() Limbs.attack(f, false, 0.95) end)
+  if f.rig.style.ranged then at(1.5, function() Limbs.attack(f, true, 0.95) end) end
+  at(1.4, function() Limbs.hit(f, -math.sin(math.rad(f.o.getRotation().y)) * mirror().z, -math.cos(math.rad(f.o.getRotation().y)) * mirror().z, 0.65) end)
+  at(3.6, function() Limbs.mood(f, "stun", true, false) end)
+  at(2.6, function() Limbs.mood(f, "disarm", false, false) end)
+  at(2.6, function() Limbs.mood(f, "bound", false, true) end)
+  at(0.8, function() Limbs.mood(f, "", false, false) end)
+  at(2.6, function() Limbs.fall(f, 0, 0, 1.15) end)
+  at(1.6, function() Limbs.rise(f, 0.7) end)
+  return t
+end
+function Limbs.count() local n = 0 for _ in pairs(figs) do n = n + 1 end return n end
+function Limbs.stiff() return stiff end
