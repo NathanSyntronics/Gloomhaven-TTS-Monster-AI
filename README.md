@@ -4,7 +4,7 @@ An add-on cube for the mod [Gloomhaven Enhanced](https://steamcommunity.com/shar
 
 This is an unofficial fan project. You need Tabletop Simulator and the mod, neither is included here.
 
-> **Status of version 1.0:** Earlier versions have been tried out in the game. The new animations of the figures have only been tested outside of it so far. If a figure behaves strangely, untick "Animations".
+> **Status:** Version 1.0 has been tried out in the game, including the animations. If a figure behaves strangely, untick "Animations".
 
 ## What the cube does
 
