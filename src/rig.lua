@@ -284,6 +284,22 @@ end
 local function tool(rig, pose, side, x, y, z, chest)
   if rig.at["tool" .. side] and not rig.style["shield" .. side] then pose["tool" .. side] = aim(rig, "tool" .. side, (side == "R" and 1 or -1) * x, y, z, chest) end
 end
+--- Flaches flach hinlegen: Bogen, Klinge oder Wimpel um die Achse d drehen, bis die Senkrechte ihrer Ebene nach oben zeigt. n = "x:y:z"
+local function level(q, d, n)
+  if not n then return q end
+  local x, y, z = tostring(n):match("^([^:]+):([^:]+):([^:]+)$")
+  if not x then return q end
+  x, y, z = qrot(q, tonumber(x), tonumber(y), tonumber(z))
+  local l = sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
+  local a, b, c = d[1] / l, d[2] / l, d[3] / l
+  -- u = nach oben, w = quer dazu, beide senkrecht zur Achse
+  local ux, uy, uz = -b * a, 1 - b * b, -b * c
+  local wx, wy, wz = b * uz - c * uy, c * ux - a * uz, a * uy - b * ux
+  local turnBy = math.deg(math.atan2(x * wx + y * wy + z * wz, x * ux + y * uy + z * uz))
+  if turnBy > 90 then turnBy = turnBy - 180 elseif turnBy < -90 then turnBy = turnBy + 180 end
+  return qmul(axis(a, b, c, -turnBy), q)
+end
+
 --- Waffe neben die Figur auf den Boden legen. both = es liegen zwei da, jede auf ihrer Seite; broken = sie ist dabei zerbrochen
 local function drop(rig, pose, side, both, broken)
   local p = rig.parts[rig.at["tool" .. side] or 0]
@@ -295,14 +311,22 @@ local function drop(rig, pose, side, both, broken)
   local dx, dz = -s * 0.93, 0.36
   if both then dx, dz = -s * 0.78, 0.62 end
   local q = flat and turn(-78, 20 * s, 0) or between(p.dir, { dx, 0.02, dz })
+  if not flat then q = level(q, { dx, 0.02, dz }, rig.style["n" .. side]) end
   -- die Mitte der Waffe liegt vor der Mitte des Plättchens
-  local half = (p.long - (rig.style["back" .. side] or 0)) * 0.5
+  local back = rig.style["back" .. side] or 0
+  local half = (p.long - back) * 0.5
+  local e = broken and rig.parts[rig.at["tip" .. side] or 0]
+  local far = e and sqrt((e.at[1] - p.at[1]) ^ 2 + (e.at[2] - p.at[2]) ^ 2 + (e.at[3] - p.at[3]) ^ 2) or 0
+  -- ein langer Schaft bricht vor der Hand: beide Hälften liegen vor den Füßen über Kreuz
+  local staff = e and back > 0.45
+  if staff then half = (far - back) * 0.5 end
   local x, z = flat and s * 0.38 or both and s * 0.25 - dx * half or -dx * half, flat and 0.30 or (both and 0.33 or 0.36) - dz * half
   local floor = rig.style.walk == "float" and 0.12 or rig.ground or 0.12
-  local e = broken and rig.parts[rig.at["tip" .. side] or 0]
-  if e then
+  if staff then
+    local ex, ez = -s * 0.86, -0.51
+    pose.free["tip" .. side] = { q = level(between(e.dir, { ex, 0.03, ez }), { ex, 0.03, ez }, rig.style["m" .. side]), x = -0.5 * ex * e.long, y = floor + 0.07, z = 0.40 - 0.5 * ez * e.long }
+  elseif e then
     -- das abgebrochene Ende liegt daneben, in einer anderen Richtung
-    local far = sqrt((e.at[1] - p.at[1]) ^ 2 + (e.at[2] - p.at[2]) ^ 2 + (e.at[3] - p.at[3]) ^ 2)
     local ex, ez = dx * 0.62 + dz * 0.78 * s, dz * 0.62 - dx * 0.78 * s
     pose.free["tip" .. side] = { q = qmul(axis(ex, 0, ez, 24 * s), between(e.dir, { ex, 0, ez })), x = x + dx * (far + 0.05) - 0.5 * ex * e.long, y = floor + 0.035, z = min(0.52, z + dz * (far + 0.05) + 0.03) - 0.25 * ez * e.long }
   end
@@ -333,6 +357,23 @@ function man.slack(rig, pose, chest, by)
   return pose
 end
 
+--- Hängende Arme so weit anwinkeln, dass Hände und Klauen auf dem Boden liegen und nicht darin. rR, rL = wie weit sie über das Handgelenk hinausreichen
+local function hands(rig, p, chest)
+  for _, side in ipairs({ "R", "L" }) do
+    local far, k = rig.style["r" .. side], rig.at["fore" .. side]
+    if far and k then
+      local q = rig.parts[k]
+      local f = 1 + far / q.long
+      for i = 0, 6 do
+        if i > 0 then arm(rig, p, side, 0.26 + 0.05 * i, -0.95 + 0.06 * i, 0.10 + 0.04 * i, 0.10 + 0.03 * i, -0.95 + 0.15 * i, 0.26 + 0.15 * i, chest) end
+        local o = R.place(rig, p)[k]
+        local _, y = qrot(o.q, q.at[1] + q.dir[1] * f, q.at[2] + q.dir[2] * f, q.at[3] + q.dir[3] * f)
+        if y + o.y > 0.12 then break end
+      end
+    end
+  end
+end
+
 --- Grundhaltungen: nil = Ruhe, "stun", "disarm", "bound", "down"
 function man.stance(rig, name)
   soles(rig)
@@ -341,8 +382,16 @@ function man.stance(rig, name)
     p.pelvis, p.chest = turn(3), turn(14)
     p.head = turn(24, 0, 10)
     man.slack(rig, p, qmul(p.pelvis, p.chest))
+    for _, side in ipairs({ "R", "L" }) do
+      -- wer einen Stab oder Speer hält, stützt sich darauf
+      if rig.at["tool" .. side] and (rig.style["back" .. side] or 0) > 0.45 and not rig.style["shield" .. side] and not rig.style.two and rig.style.attack ~= "shoot" then
+        local w = conj(qmul(p.pelvis, p.chest))
+        p["arm" .. side], p["fore" .. side], p["tool" .. side] = w, w, w
+      end
+    end
     leg(rig, p, "R", 12, 26, 0.22) leg(rig, p, "L", 6, 24, 0.22)
     settle(rig, p)
+    hands(rig, p, qmul(p.pelvis, p.chest))
   elseif name == "disarm" then
     local side = rig.style.hand or "R"
     -- der Bogen steckt in der anderen Hand als die Sehne
@@ -378,8 +427,10 @@ function man.stance(rig, name)
       if rig.style.walk == "float" then p.y = p.y - max(0, rig.ground - 0.12) end
     elseif not rig.style.seat then p.y = -0.34 end
     if not rig.style.seat then p.z = -0.06 end
+    p.tail = turn(34)
+    hands(rig, p, qmul(p.pelvis, p.chest))
     local both = rig.at.toolR and rig.at.toolL and not rig.style.shieldR and not rig.style.shieldL
-    for _, side in ipairs({ "R", "L" }) do if not rig.style["shield" .. side] then drop(rig, p, side, both) end end
+    for _, side in ipairs({ "R", "L" }) do if not rig.style["shield" .. side] then drop(rig, p, side, both, rig.style.spare or (rig.style["back" .. side] or 0) > 0.45) end end
   end
   if name == "stun" or name == "disarm" or name == "down" then
     align(rig, p)
@@ -526,6 +577,14 @@ function man.attack(rig, home, ranged)
     arm(rig, b, side, 0.05, -0.10, 1.0, -0.25, -0.42, 0.88) arm(rig, b, other, 0.45, 0.25, 0.80, 0.10, 0.10, 1.0)
     c.pelvis, c.chest, c.head = turn(9), turn(34, 14 * s), turn(-22, -8 * s)
     arm(rig, c, side, -0.10, -0.62, 0.74, -0.35, -0.80, 0.40) arm(rig, c, other, 0.05, -0.12, 1.0, -0.25, -0.45, 0.86)
+  elseif how == "breath" then
+    -- holt tief Luft und speit
+    a.pelvis, a.chest, a.head = turn(-3), turn(-15), turn(-26)
+    arm(rig, a, side, 0.62, -0.50, -0.45, 0.45, -0.20, 0.60) arm(rig, a, other, 0.62, -0.50, -0.45, 0.45, -0.20, 0.60)
+    b.pelvis, b.chest, b.head = turn(5), turn(22), turn(-6)
+    arm(rig, b, side, 0.70, -0.45, -0.50, 0.55, -0.55, 0.10) arm(rig, b, other, 0.70, -0.45, -0.50, 0.55, -0.55, 0.10)
+    c.pelvis, c.chest, c.head = turn(4), turn(18), turn(-9, 10 * s)
+    arm(rig, c, side, 0.66, -0.50, -0.45, 0.50, -0.55, 0.20) arm(rig, c, other, 0.66, -0.50, -0.45, 0.50, -0.55, 0.20)
   else
     -- "cast": Kraft sammeln, dann mit beiden Händen nach vorn
     a.pelvis, a.chest, a.head = turn(-2), turn(-13, 10 * s), turn(-12, -6 * s)
@@ -642,6 +701,11 @@ function quad.stance(rig, name)
       settle(rig, p)
     end
     p.tail = turn(-42)
+    if rig.at.rider and rig.at.toolR and rig.style.mace then
+      -- der Reiter sitzt mit leerer Hand da, seine Waffe liegt vor den Hufen
+      p.rider, p.armR, p.foreR = turn(11, 8), turn(34), turn(52)
+      drop(rig, p, "R", false, true)
+    end
   elseif name == "bound" then
     p.neck, p.head = turn(12), turn(8, -10)
   elseif name == "down" then
@@ -654,6 +718,7 @@ function quad.stance(rig, name)
     if rear then p.whole = turn(38, 0, 74) p.y = -(h - r - rig.ground) end
     limb(rig, p, "fR", 8, 24) limb(rig, p, "fL", 26, 34) limb(rig, p, "bR", -4, 10) limb(rig, p, "bL", -20, 6)
     p.tail = turn(8, 14)
+    if rig.at.rider and rig.at.toolR and rig.style.mace then drop(rig, p, "R", false, true) end
     if maw then
       -- plumpst auf den Bauch, alle viere von sich gestreckt
       p.whole, p.cx, p.cy, p.cz, p.x, p.z = nil, nil, nil, nil, 0, 0
@@ -746,7 +811,11 @@ function quad.attack(rig, home, ranged)
     limb(rig, b, "bR", -22, 0) limb(rig, b, "bL", -22, 0)
     a.z, b.z = -0.05, 0.14
     c = b
-    if rig.at.rider then
+    if rig.at.rider and rig.style.mace then
+      -- ausholen und von oben zuschlagen
+      a.rider, a.armR, a.foreR, a.toolR = turn(-9, 12), turn(-20, 8), turn(-12), turn(-16)
+      b.rider, b.armR, b.foreR, b.toolR = turn(14, -16), turn(46, -10), turn(20), turn(20)
+    elseif rig.at.rider then
       a.rider, a.armR, a.foreR = turn(-8, 14), turn(0, 26), turn(0, 20)
       a.toolR = turn(0, 6)
       b.rider, b.armR, b.foreR = turn(10, -18), turn(8, -40), turn(4, -34)
@@ -886,13 +955,17 @@ function wild.pose(rig, o, t)
   local slow = rig.style.slow and 0.6 or 1
   local base = rig.parts[rig.at.trunk or 0]
   local sq, wide = o.squash or 1, o.wide or 1
+  -- Schleim zeigt in der Höhe, was andere mit der Neigung zeigen
+  if rig.style.soft and not o.wide then sq = 1 + (sq - 1) * 1.7 end
   local breath = 1 + (rig.style.still and 0 or 0.018) * live * sin(t * 2.1)
   if sq ~= 1 or wide ~= 1 or not rig.at.c1 then
     local s = sq * breath
     local w = wide * (1 / sqrt(max(0.3, sq)) * 0.6 + 0.4)
     for _, q in ipairs(rig.parts) do if not q.name:match("^spin") and q.name ~= "stars" and q.name ~= "bonds" then p.size[q.name] = { w, s, w } end end
   end
-  p.whole = turn((o.lean or 0) + (o.flip and 0 or 0), o.yaw or 0, o.roll or 0)
+  -- was am Boden klebt, neigt sich weniger: sonst hebt sich sein Rand
+  local soft = rig.style.soft or 1
+  p.whole = turn((o.lean or 0) * soft, o.yaw or 0, (o.roll or 0) * soft)
   local at = base and base.at or { 0, 0.1, 0 }
   p.cx, p.cy, p.cz = at[1], rig.style.move == "roll" and 0.12 or at[2], at[3]
   p.x, p.y, p.z = o.x or 0, (o.y or 0) - (o.sink or 0), o.z or 0
@@ -901,7 +974,7 @@ function wild.pose(rig, o, t)
   for k, q in ipairs(rig.parts) do
     local n, seed = q.name, k * 1.7
     if n == "head" or n == "neck" then
-      p[n] = turn((o.head or 0) * (rig.at.neck and 0.5 or 1) + 3 * live * sin(t * 1.7 + seed), 5 * live * sin(t * 0.9 + seed), 0)
+      p[n] = turn((o.head or 0) * soft * (rig.at.neck and 0.5 or 1) + 3 * live * sin(t * 1.7 + seed), 5 * live * sin(t * 0.9 + seed), 0)
     elseif n:match("^h%d") then
       p[n] = turn((o.head or 0) * 0.9 + 6 * live * sin(t * 1.6 + seed), 8 * live * sin(t * 1.1 + seed), 0)
     elseif n == "tail" then p[n] = turn(0, 14 * live * sin(t * 1.4) + (o.yaw or 0) * -1.5, 0)
@@ -924,9 +997,12 @@ function wild.pose(rig, o, t)
     elseif n:match("^t%d") then
       -- nach vorn schlagen: Drehung um die Achse quer zur Figur; hängen lassen: Spitze nach unten
       local up = q.dir[2] / max(q.long, 0.01)
-      local swing = turn((o.tent or 0) * (1 + 0.15 * sin(seed)) + 7 * live * sin(t * 1.5 + seed), 0, 6 * live * sin(t * 1.2 + seed * 2))
+      local reach = (o.tent or 0) * soft * (1 + 0.15 * sin(seed))
+      -- ein Fangarm, der aus dem Boden kommt, schlägt höchstens bis auf den Boden
+      if rig.style.flat and q.at[2] < 0.35 and reach > 0 then reach = min(reach, max(0, math.deg(math.atan2(q.dir[2], q.dir[3])) - 24)) end
+      local swing = turn(reach + 7 * live * sin(t * 1.5 + seed), 0, 6 * live * sin(t * 1.2 + seed * 2))
       local d = o.droop or 0
-      if d > 0 then swing = qmul(slerp(ONE, between(q.dir, { q.dir[1] * 1.1, -0.35 * q.long, q.dir[3] * 1.1 }), d * (up > -0.2 and 0.75 or 0.2)), swing) end
+      if d > 0 then swing = qmul(slerp(ONE, between(q.dir, { q.dir[1] * 1.1, (rig.style.flat and 0.16 or -0.35) * q.long, q.dir[3] * 1.1 }), d * (up > -0.2 and (rig.style.flat and 1 or 0.75) or 0.2)), swing) end
       p[n] = swing
     elseif n:match("^leg") then
       local f = (o.step or 0) * 2 * pi * (rig.style.move == "scuttle" and 2 or 1) + (k % 2) * pi
