@@ -4,7 +4,7 @@ An add-on cube for the mod [Gloomhaven Enhanced](https://steamcommunity.com/shar
 
 This is an unofficial fan project. You need Tabletop Simulator and the mod, neither is included here.
 
-> **Status:** This is version 1.5. Version 1.3 has been in use in the game, the changes in 1.4 and 1.5 have so far only been tried out in a simulation of the game. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 1.6. Version 1.3 has been in use in the game, the changes since then have so far only been tried out in a simulation of the game. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -74,6 +74,7 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Versions
 
+- **1.6** (27 December 2026): The same cube as 1.5 with a new number. It goes with a new set of figures for our own table, which is not part of this repository.
 - **1.5** (26 December 2026): The cube keeps the summon marker (S) of summoned monsters in versions of the mod before 1.3.11, which lose it when a game is saved. Newly summoned monsters get it by themselves. Fixed: a summoned monster that had been exchanged for a 3D figure could drop a coin in spite of its marker, and a new monster could act in its first round if the game had given it the ID of a defeated one.
 - **1.4** (26 December 2026): Figures with moving limbs no longer stand like statues: they breathe, shift their weight and look around, winged ones beat their wings a little. A new switch, "Idle movement", turns that off. Support for bright bases that show the colour of the mod: white for normal monsters, yellow for elites, red for bosses. Wings and spinning parts no longer flutter during attacks in long sessions.
 - **1.3** (26 December 2026): Better poses for figures with moving limbs. Long weapons break when their owner is disarmed, fallen weapons lie flat, and hands rest on the ground instead of going through it. The rules of the monsters are the same as before.
