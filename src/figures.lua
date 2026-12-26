@@ -62,6 +62,8 @@ local PLATE = { TEMPLATE = 2.266, KOBOLD = 1, SKELETON_KNIGHT = 0.94, THIEF = 1.
 -- Netze des Mods, die richtige Miniaturen sind (die Klassen und der Bär der Tierbändigerin); alles andere sind flache Aufsteller.
 -- Klassen aus Zusatzinhalten gelten als Miniatur, die Klingenschwarm-Klasse hat aber nur einen Aufsteller
 local SCULPTED, CARDBOARD = { "168489795120", "102394688242" }, { "968723247317940648" }
+-- Einige dieser Miniaturen kennt der Würfel auch in Einzelteilen, unter der Nummer aus ihrer Adresse
+local PIECES = "mod:"
 local BAR = 1.075 * 0.2    -- Maßstab der Anzeige über den Standees
 -- diese Angaben gehören zur Figur des Mods und ziehen mit um, der Rest beschreibt den Körper
 local OWN = {}
@@ -76,6 +78,7 @@ local bodies = {}                          -- GUID -> Objekt, das wir angezogen 
 local tints, skins = {}, {}                -- je Modell: die Farbe, die gerade gilt, und der ursprüngliche Glanz der Teile
 local slipped = {}                         -- GUID -> wie oft das Spiel die Größe des Plättchens zurückgestellt hat
 local real = {}                            -- GUID -> { Objekt, ist das Original eine richtige Miniatur? }
+local minis = {}                           -- GUID -> { Objekt, Nummer der Miniatur des Mods oder false, Maßstab }
 local touched = {}                         -- Figuren, die seit Beginn des Tauschens jemand in der Hand hatte
 local waiting = {}                         -- GUID -> seit wann die Figur auf ihren Tausch wartet
 local lifted = {}                          -- GUID -> Platz, an dem ein Spieler sie hochgehoben hat
@@ -171,7 +174,9 @@ local function chosen(kind)
   for k, v in pairs(idea or {}) do look[k] = v end
   for k, v in pairs(set) do look[k] = v end
   if look.model == "own" and not own then look.model = idea and idea.model end
-  if look.model == "standee" then look.model = nil end
+  -- "standee" = das Original, "live" = die Miniatur des Mods in Einzelteilen, wo der Würfel sie kennt. Vor 1.1 gab es die noch nicht: Dass
+  -- jemand eine Miniatur ausdrücklich still haben will, steht deshalb eigens dabei (still)
+  if look.model == "standee" or look.model == "live" then look.model = nil end
   look.color, look.size, look.turn, look.sized = look.color or "plain", look.size or 100, look.turn or 0, set.size ~= nil
   -- vertauscht das Spiel beim Einlesen vorn und hinten, stehen alle Figuren des Pakets verkehrt herum
   if look.model == "own" and own.mesh and state.mirror and state.mirror.z < 0 then look.turn = (look.turn + 180) % 360 end
@@ -198,12 +203,30 @@ local function sculpted(o, notes)
   return yes
 end
 
+--- Kennt der Würfel die Miniatur, mit der diese Figur vom Mod kam, in Einzelteilen? Rückgabe: Eintrag und Maßstab
+local function piecesOf(o, notes)
+  local guid = o.getGUID()
+  local m = minis[guid]
+  if not m or m[1] ~= o then
+    local url, scale = nil, notes and notes.scale or nil
+    if notes then url = notes.rest and notes.rest.CustomMesh and notes.rest.CustomMesh.MeshURL
+    else pcall(function() url, scale = o.getCustomObject().mesh, o.getScale().x end) end
+    m = { o, type(url) == "string" and url:match("/ugc/(%d+)/") or false, scale or 1 }
+    minis[guid] = m
+  end
+  return m[2] and state.own[PIECES .. m[2]] or nil, m[3]
+end
+
 --- Das Aussehen, das eine Figur auf dem Tisch haben soll; nil = das Original
 local function wanted(o, kind, notes)
   if not state.figures then return nil end
   local look = chosen(kind)
-  if not look.model or state.paper and not look.anyway and sculpted(o, notes) then return nil end
-  return look
+  if look.model and not (state.paper and not look.anyway and sculpted(o, notes)) then return look end
+  -- Die Miniatur des Mods bleibt. Kennt der Würfel sie in Einzelteilen, nimmt ein Zwilling ihren Platz ein, der genauso aussieht, sich aber
+  -- bewegen kann. In ihren Dateien schauen diese Miniaturen nach -z
+  local own, scale = piecesOf(o, notes)
+  if look.still or not own or not state.motion or not state.limbs or Limbs.stiff() then return nil end
+  return { model = "own", twin = own, body = "own" .. own.id, color = "plain", size = 100, turn = state.mirror and state.mirror.z < 0 and 0 or 180, scale = scale }
 end
 
 -- ---------------------------------------------------------------- Aufbau einer Figur untersuchen
@@ -390,9 +413,9 @@ end
 
 local function fitOf(kind, look)
   if look.model == "own" then
-    local own = ownOf(kind)
-    -- die Figuren des Pakets sind alle nach demselben Maß gebaut
-    return own.fit or { disc = DISC, wide = DISC, tall = own.tall or 1.5, scale = 1 }
+    local own = look.twin or ownOf(kind)
+    -- die Figuren des Pakets sind alle nach demselben Maß gebaut, ein Zwilling ist so groß wie sein Original
+    return own.fit or { disc = DISC, wide = DISC, tall = own.tall or 1.5, scale = look.scale or 1 }
   end
   return state.fit[look.model] or { disc = DISC, tall = 1.5 * DISC, wide = DISC }
 end
@@ -539,6 +562,11 @@ end
 local function dress(o, kind, look)
   local guid, fit = o.getGUID(), fitOf(kind, look)
   if bodies[guid] ~= o then gone[guid], dressed[guid], bodies[guid] = nil, nil, o end
+  if look.twin then
+    -- steht schon genauso da wie die Miniatur des Mods; der Würfel muss nur wissen, wohin sie schaut
+    turned[guid], dressed[guid] = look.turn, styleOf(look, fit)
+    return remember(o, look, look.scale, 1)
+  end
   local s, wider = scaleOf(look, fit)
   if fit.loose and (wider ~= 1 or dressed[guid]) then
     local plate = plateIn(o)
@@ -652,6 +680,17 @@ local function bodyOf(own)
     CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = Limbs.children(own) }
 end
 
+--- Körper eines Zwillings: alles vom Original, nur besteht das Netz aus Einzelteilen
+local function twinOf(own, was, tint)
+  local body = {}
+  for k, v in pairs(was) do body[k] = v end
+  body.CustomMesh = {}
+  for k, v in pairs(was.CustomMesh or {}) do body.CustomMesh[k] = v end
+  body.CustomMesh.MeshURL = own.mesh
+  body.ChildObjects = Limbs.children(own, was.CustomMesh or {}, tint)
+  return body
+end
+
 --- Eine Figur zieht in einen anderen Körper um (look = nil: zurück zum Original). Rückgabe: true, wenn es geklappt hat
 local function exchange(o, kind, look)
   local fit = nil
@@ -662,13 +701,16 @@ local function exchange(o, kind, look)
   end
   local guid, p, notes = o.getGUID(), o.getPosition(), notesOf(o)
   local old, floor = o.getData(), bottom(o)
+  -- zwischen einem Original und seinem Zwilling ändern sich weder Lage noch Anzeige
+  local yaw, same = o.getRotation().y, look and look.twin and not notes or not look and notes and notes.twin
   local ok, saved = pcall(function() return o.call("onSave") end)
   if ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
 
   -- neuer Körper
   local new, s, y = {}, 1, p.y
   if look then
-    if look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end else new.Name = "rpg_" .. look.model end
+    if look.twin then new = twinOf(look.twin, notes and notes.rest or old, old.ColorDiffuse)
+    elseif look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end else new.Name = "rpg_" .. look.model end
     s = scaleOf(look, fit)
     if fit.sole then y = floor + fit.sole * s + 0.02 end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s }
@@ -687,23 +729,26 @@ local function exchange(o, kind, look)
     notes = { rest = {}, scale = old.Transform.scaleX, angle = o.getRotation().y, gm = old.GMNotes }
     for k, v in pairs(old) do if not OWN[k] and k ~= "Transform" and k ~= "GMNotes" then notes.rest[k] = v end end
   end
-  if look then notes.model, notes.mode = look.body, false end
+  if look then notes.model, notes.mode, notes.twin = look.body, false, look.twin and true or nil end
   new.GMNotes = look and MARKER .. JSON.encode(notes) or notes.gm or ""
 
   -- Anzeige des Mods an die neue Größe anpassen
   local bar, extra = "0.2", ""
-  if look then
+  if look and not look.twin then
     local height, width = barOf(fit, s)
     bar = width
     -- der Mod rechnet sich selbst eine Höhe aus; was fehlt, kommt als Zuschlag dazu
     extra = "\"frameAdjust\":" .. math.max(1, height - math.floor(math.max(fit.tall * s * s * 120, 120))) .. ","
   end
-  new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
-  new.XmlUI = (new.XmlUI or ""):gsub("(id=\"Frame\" scale=\")[^\"]*", function(a) return a .. bar .. " " .. bar end, 1)
+  if not same then
+    new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
+    new.XmlUI = (new.XmlUI or ""):gsub("(id=\"Frame\" scale=\")[^\"]*", function(a) return a .. bar .. " " .. bar end, 1)
+  end
   if uiOn(o.UI, "summonIcon") then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
 
-  local angle = look and firstLook(o, p) + look.turn or notes.angle or 180
+  local angle = same and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes.angle or 180
   local hovering = hasTag(o, "Soft-Lock")
+  Limbs.forget(guid)
   destroyObject(o)
   -- die Kennung wird erst frei, wenn der alte Körper wirklich weg ist
   local limit = Time.time + 2
@@ -722,12 +767,22 @@ local function exchange(o, kind, look)
     end
   end
   relink(guid, made)
-  dressed[guid], turned[guid], gone[guid], bodies[guid], real[guid] = nil, nil, nil, nil, nil
+  dressed[guid], turned[guid], gone[guid], bodies[guid], real[guid], minis[guid] = nil, nil, nil, nil, nil, nil
   if good and look then dress(made, kind, look) end
   stand(made, p.x, made.getPosition().y + floor - bottom(made) + 0.02, p.z)
   if hovering then made.use_gravity = false end
   made.setLock(old.Locked == true)
   if not good then failed[made.getGUID()] = look and look.body or "standee" end
+  if good and look and look.twin then
+    -- fehlen die Dateien der Einzelteile auf diesem Rechner, wäre nur das Plättchen zu sehen: dann lieber wieder das Original
+    local wait = Time.time + 4
+    while made ~= nil and boundsOf(made, true).y < 0.25 and Time.time < wait do pause() end
+    if made ~= nil and boundsOf(made, true).y < 0.25 and exchange(made, kind, nil) then
+      failed[guid] = look.body
+      if not minis.missing then say(tx("mini_missing"), GOLD) end
+      minis.missing = true
+    end
+  end
   return good
 end
 
@@ -1097,23 +1152,33 @@ function F.watch()
   F.moods(list)
 end
 
---- Von Hand bewegte Figuren schauen danach in ihre Laufrichtung, außer der Spieler hat sie selbst gedreht
+--- Von Hand bewegte Figuren schauen danach in ihre Laufrichtung, außer der Spieler hat sie selbst gedreht. Bewegliche laufen schon unterwegs
 function F.pickedUp(o)
   touched[o.getGUID()] = true
   F.grabbed(o)
   if busy or not F.is3D(o) then return end
+  local limb = Limbs.of(o)
+  if limb then try(Limbs.carry, limb, turned[o.getGUID()] or 0) end
   local p = o.getPosition()
   lifted[o.getGUID()] = { x = p.x, z = p.z, y = o.getRotation().y }
 end
 function F.dropped(o)
-  local from = F.is3D(o) and lifted[o.getGUID()]
+  local from, limb = F.is3D(o) and lifted[o.getGUID()], Limbs.of(o)
+  --- Richtung, in die sie danach schaut; nil = sie bleibt, wie sie ist
+  local function heading()
+    if not from then return nil end
+    local p = o.getPosition()
+    local off = math.abs((o.getRotation().y - from.y + 180) % 360 - 180)
+    return (p.x - from.x) ^ 2 + (p.z - from.z) ^ 2 > 0.8 and off < 5 and angleTo(from, p.x, p.z) or nil
+  end
+  if limb then try(Limbs.release, limb, heading()) end
   if not from then return end
   lifted[o.getGUID()] = nil
   Wait.time(function()
     if o == nil or o.held_by_color ~= nil then return end
-    local p = o.getPosition()
-    local off = math.abs((o.getRotation().y - from.y + 180) % 360 - 180)
-    if (p.x - from.x) ^ 2 + (p.z - from.z) ^ 2 > 0.8 and off < 5 then F.face(o, angleTo(from, p.x, p.z)) end
+    local yaw = heading()
+    if limb and Limbs.of(o) == limb then try(Limbs.release, limb, yaw) end
+    if yaw then F.face(o, yaw) end
   end, 0.5)
 end
 
@@ -1123,7 +1188,11 @@ end
 local function current(kind, list)
   local look = chosen(kind)
   for _, f in ipairs(list or figuresOnTable()) do
-    if f.kind == kind and look.model and state.paper and not look.anyway and sculpted(f.o, f.notes) then look.model, look.body, look.kept = nil, nil, true end
+    if f.kind == kind and state.paper and not look.anyway and sculpted(f.o, f.notes) then
+      look.mini = true
+      if look.model then look.model, look.body, look.kept = nil, nil, true end
+    end
+    if f.kind == kind and piecesOf(f.o, f.notes) then look.pieces, look.live = true, f.look ~= nil and f.look.twin ~= nil end
   end
   if look.model then look.color = tintOf(look) end
   return look
@@ -1151,6 +1220,7 @@ end
 --- Name des ausgeblendeten Teils
 function F.partName(look) return look.hide and look.hide:sub(3) or tx("part_none") end
 function F.modelName(kind, look)
+  if look.live then return tx("m_live") end
   if look.kept then return tx("m_kept") end
   if look.model == "own" then
     local name = ownOf(kind).name
@@ -1186,25 +1256,27 @@ end
 --- Knöpfe der Figurenauswahl
 function F.change(kind, what)
   local look, set = current(kind), state.looks[kind] or {}
-  if not look.model and not what:find("^figure") and what ~= "own" and what ~= "reset" then return end
+  if not look.model and not (what == "attack" and look.live) and not what:find("^figure") and what ~= "own" and what ~= "reset" then return end
   state.looks[kind] = set
   local by = what:sub(-1) == "-" and -1 or 1
   if what == "attack" then
     for _, f in ipairs(figuresOnTable()) do
       if f.kind == kind and F.is3D(f.o) then
         local a, p = math.rad(f.o.getRotation().y - (turned[f.o.getGUID()] or 0)), f.o.getPosition()
-        swing(f.o, p.x + math.sin(a), p.z + math.cos(a))
+        if not state.motion or not F.swing(f.o, p.x + math.sin(a), p.z + math.cos(a)) then swing(f.o, p.x + math.sin(a), p.z + math.cos(a)) end
       end
     end
     return
   elseif what:find("^figure") then
     local list, idea = { "standee" }, suggestion(kind)
-    if ownOf(kind) then list[2] = "own" end
+    if look.pieces then list = { "live", "standee" } end
+    if ownOf(kind) then list[#list + 1] = "own" end
     if idea then list[#list + 1] = idea.model end
     for _, m in ipairs(MODELS) do if not idea or m ~= idea.model then list[#list + 1] = m end end
-    set.model, set.hide = step(list, look.model or "standee", by), nil
+    set.model, set.hide = step(list, look.live and "live" or look.model or "standee", by), nil
     -- wer für eine Miniatur des Mods selbst eine Figur aussucht, bekommt sie auch
-    set.anyway = (look.kept or set.anyway) and set.model ~= "standee" or nil
+    set.anyway = (look.mini or set.anyway) and set.model ~= "standee" and set.model ~= "live" or nil
+    set.still = set.model == "standee" or nil
     -- die vorgeschlagene Färbung gehört nur zur vorgeschlagenen Figur
     if idea and set.model == idea.model then set.color = idea.color
     elseif idea and look.model == idea.model and look.color == idea.color then set.color = "plain" end

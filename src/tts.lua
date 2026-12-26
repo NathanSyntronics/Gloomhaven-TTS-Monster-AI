@@ -2976,7 +2976,7 @@ function onObjectPickUp(_, o)
   try(F.pickedUp, o)
 end
 function onObjectDrop(_, o) if o ~= nil then try(F.dropped, o) end end
---- Besiegte Figuren verschwinden nicht einfach, sondern sinken zu Boden
+--- Vom Tisch genommen oder besiegt: nichts mehr über die Figur merken
 function onObjectDestroy(o) if o ~= nil and o ~= self then try(F.vanish, o) end end
 
 -- ---------------------------------------------------------------- Laden und Speichern
@@ -3091,7 +3091,7 @@ function onLoad(saved)
     -- Vorführung: der Würfel steht mit ein paar Figuren auf einem leeren Tisch
     local told, tries = false, 0
     timers[3] = Wait.time(function()
-      local n = try(F.show, 12)
+      local n = try(F.show, 14)
       if n and not told then
         tries = tries + 1
         if n > 0 or tries > 8 then

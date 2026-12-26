@@ -30,9 +30,9 @@ local function rigOf(text)
     local rig = R.read(text)
     -- was sich von selbst regt, auch wenn nichts los ist
     for _, p in ipairs(rig.parts) do
-      if p.name:match("^wing") or p.name:match("^c%d+$") or p.name:match("^spin") or p.name:match("^ring") or p.name:match("^t%d") or p.name:match("^serp") or p.name == "whirl" or p.name == "flag" or p.name == "ball" or p.name == "saw" then rig.restless = true end
+      if p.name == "tail" and rig.style.yaw or p.name:match("^wing") or p.name:match("^c%d+$") or p.name:match("^spin") or p.name:match("^ring") or p.name:match("^t%d") or p.name:match("^serp") or p.name == "whirl" or p.name == "flag" or p.name == "ball" or p.name == "saw" then rig.restless = true end
     end
-    if rig.kind == "wild" and rig.at.head then rig.restless = true end
+    if rig.kind == "wild" and rig.at.head or rig.style.walk == "float" then rig.restless = true end
     rigs[text] = rig
   end
   return rigs[text]
@@ -193,7 +193,8 @@ local function mirror() return state.mirror or { x = -1, z = 1 } end
 local function apply(f, st)
   f.now = st
   local m = mirror()
-  local out = R.place(f.rig, R.finish(f.rig, st, Time.time + f.shift, f.sign))
+  local out = R.out(f.rig, R.place(f.rig, R.finish(f.rig, st, Time.time + f.shift, f.sign)))
+  if f.spin then R.spin(out, f.spin * m.x * m.z) end
   for k, q in ipairs(out) do
     local t, was = f.nodes[k], f.last[k]
     if t then
@@ -218,6 +219,26 @@ local function apply(f, st)
       end
     end
   end
+end
+
+--- Einen ganzen Gegenstand körperlos machen, sodass er niemanden anstoßen kann. Rückgabe: false, wenn das Spiel das nicht zulässt
+function Limbs.airy(o)
+  local ok, done = pcall(function()
+    local list, all = solidsOf(o, {}, 2), true
+    for _, c in ipairs(list) do
+      local off = false
+      for _, kind in ipairs(WAYS) do
+        if not off then
+          pcall(c.set, kind[1], kind[2])
+          local good, is = pcall(c.get, kind[1])
+          off = good and is == kind[2]
+        end
+      end
+      all = all and off
+    end
+    return all and #list > 0
+  end)
+  return ok and done
 end
 
 --- Steckbrief für die Fehlersuche: Was sagt das Spiel zu den Teilen der ersten Figur? Steht nur im Spielstand
@@ -320,7 +341,7 @@ end
 --- Richtung im Raum in die Richtungen der Figur umrechnen
 local function toFigure(f, ux, uz)
   local a, m = math.rad(f.o.getRotation().y), mirror()
-  return m.x * (ux * math.cos(a) - uz * math.sin(a)), m.z * (ux * math.sin(a) + uz * math.cos(a))
+  return R.into(f.rig, m.x * (ux * math.cos(a) - uz * math.sin(a)), m.z * (ux * math.sin(a) + uz * math.cos(a)))
 end
 
 function Limbs.attack(f, ranged, seconds) Limbs.play(f, f.kind.attack(f.rig, f.home, ranged), seconds) end
@@ -361,6 +382,50 @@ end
 function Limbs.halt(f)
   f.walking, f.before = false, nil
   if not f.clip then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.22) end
+end
+
+--- Ein Spieler zieht die Figur über den Tisch: Sie läuft dabei, und ihr Körper dreht sich auf dem Plättchen in die Richtung, in die es geht.
+--- front = so weit ist ihre Vorderseite gegen den Gegenstand gedreht
+function Limbs.carry(f, front)
+  if f.down or f.walking then return end
+  local p = f.o.getPosition()
+  local yaw = f.o.getRotation().y - front
+  f.clip = nil
+  f.drag = { x = p.x, z = p.z, front = front, body = yaw + (f.spin or 0), way = 0, w = 0, speed = 0, still = false }
+  Limbs.run()
+end
+--- Losgelassen. yaw = dorthin dreht sich gleich der ganze Gegenstand, nil = er bleibt, wie er ist
+function Limbs.release(f, yaw)
+  local d = f.drag
+  if d then d.yaw, d.freed, d.last = yaw, d.freed or Time.time, yaw and Time.time + 2 or nil end
+end
+local function pulled(f, dt)
+  local d = f.drag
+  local p, facing = f.o.getPosition(), f.o.getRotation().y - d.front
+  local dx, dz = p.x - d.x, p.z - d.z
+  local far = math.sqrt(dx * dx + dz * dz) / HEX_W
+  d.x, d.z = p.x, p.z
+  if far > 2.5 or d.freed then far = 0 end -- umgesetzt, nicht gezogen
+  d.speed = d.speed + (far / math.max(dt, 0.005) - d.speed) * math.min(1, 12 * dt)
+  local moving = d.speed > 0.4
+  if moving and far > 0.008 then d.yaw = math.deg(math.atan2(dx, dz)) end
+  if d.last and Time.time > d.last then d.yaw, d.last = nil, nil end
+  d.w = math.max(0, math.min(1, d.w + (moving and 7 or -7) * dt))
+  d.way = d.way + math.min(far, 2.6 * dt)
+  -- der Körper dreht sich mit begrenzter Geschwindigkeit
+  local off = ((d.yaw or facing) - d.body + 540) % 360 - 180
+  d.body = d.body + math.max(-600 * dt, math.min(600 * dt, off))
+  local spin = (d.body - facing + 540) % 360 - 180
+  local same = math.abs(spin - (f.spin or 0)) < 0.2 and d.w == 0 and d.still
+  f.spin = spin
+  if d.freed and d.w == 0 and math.abs(spin) < 1.5 and Time.time - d.freed > 1.3 then
+    f.drag, f.spin = nil, nil
+    return Limbs.play(f, { { 0 }, { 1, f.home } }, 0.15)
+  end
+  if f.clip or same then return end
+  d.still = d.w == 0
+  local st = d.w > 0 and f.kind.walk(f.rig, f.home, d.way * (PACE[f.rig.style.move or f.rig.style.walk or ""] or 1)) or f.home
+  try(apply, f, d.w > 0 and d.w < 1 and R.blend(f.rig, f.home, st, d.w) or st)
 end
 
 --- Zeichen für gelähmt und gefesselt wachsen oder schrumpfen
@@ -409,8 +474,9 @@ function Limbs.step()
       any = true
       if f.looks < 8 and now >= f.look then due = f end
       local grows = signs(f, dt)
+      if f.drag then try(pulled, f, dt) end
       if f.clip then acting[#acting + 1] = f
-      elseif not f.walking then
+      elseif not f.walking and not f.drag then
         if grows then try(stir, f)
         elseif not f.down and (f.rig.restless or f.mood == "stun" or f.mood == "bound") then idle[#idle + 1] = f end
       end
@@ -445,40 +511,33 @@ function Limbs.rest()
 end
 function Limbs.forget(guid) figs[guid], asked[guid] = nil, nil end
 
---- Lage der Teile für ein Abbild einer besiegten Figur in ihre gespeicherten Daten schreiben
-function Limbs.freeze(f, children)
-  local m = mirror()
-  local out = R.place(f.rig, R.finish(f.rig, f.home, Time.time + f.shift, nil))
-  for i, c in ipairs(children or {}) do
-    local t = c.Transform or {}
-    local k = numberOf(t.scaleX or 0) or i
-    local q = out[k]
-    if q then
-      local a, b, d = R.euler(q.q, m.x, m.z)
-      local s = 1 + k * STEP
-      c.Transform = { posX = q.x * m.x, posY = q.y, posZ = q.z * m.z, rotX = a, rotY = b, rotZ = d, scaleX = q.s1 * s, scaleY = q.s2 * s, scaleZ = q.s3 * s }
-    end
-  end
-end
-
 -- ---------------------------------------------------------------- Teile im Spielstand
 
---- Angehängtes Teil k als Daten. part = Adresse oder { Adresse, Bild }
-local function childOf(k, part, own)
-  local mesh, image, sign = part, own.image, type(part) == "table"
-  if sign then mesh, image = part[1], part[2] end
+--- Angehängtes Teil k als Daten. part = Adresse oder { Adresse, Bild }. was, tint = Aussehen des Originals bei Miniaturen des Mods, solid = wie
+--- undurchsichtig das Teil ist (Geister)
+local function childOf(k, part, own, was, tint, solid)
+  local mesh, image, sign = part, was and was.DiffuseURL or own.image, type(part) == "table"
+  if sign then mesh, image, was, tint = part[1], part[2], nil, nil end
   local s = (1 + k * STEP) * (sign and TINY or 1)
+  local white = { r = 1, g = 1, b = 1 }
+  if solid and not sign then tint = { r = 1, g = 1, b = 1, a = solid } end
   return { GUID = string.format("%06x", 0xa00000 + k), Name = "Custom_Model", Transform = { posX = 0, posY = 0, posZ = 0, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s },
-    Nickname = "", Description = "", GMNotes = "", AltLookAngle = { x = 0, y = 0, z = 0 }, ColorDiffuse = { r = 1, g = 1, b = 1 }, LayoutGroupSortIndex = 0, Value = 0, Locked = false, Grid = false, Snap = false,
+    Nickname = "", Description = "", GMNotes = "", AltLookAngle = { x = 0, y = 0, z = 0 }, ColorDiffuse = tint or white, LayoutGroupSortIndex = 0, Value = 0, Locked = false, Grid = false, Snap = false,
     IgnoreFoW = false, MeasureMovement = false, DragSelectable = true, Autoraise = true, Sticky = true, Tooltip = true, GridProjection = false, HideWhenFaceDown = false, Hands = false,
-    CustomMesh = { MeshURL = mesh, DiffuseURL = image, NormalURL = "", ColliderURL = own.speck or own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 0,
-      CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true },
+    CustomMesh = { MeshURL = mesh, DiffuseURL = image, NormalURL = was and was.NormalURL or "", ColliderURL = own.speck or own.solid, Convex = true, MaterialIndex = was and was.MaterialIndex or 1, TypeIndex = 0,
+      CustomShader = was and was.CustomShader or { SpecularColor = white, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = not was or was.CastShadows == true },
     LuaScript = "", LuaScriptState = "", XmlUI = "" }
 end
-function Limbs.children(own)
+function Limbs.children(own, was, tint)
   if not own.rig or not own.parts then return nil end
-  local list = {}
-  for k, part in ipairs(own.parts) do list[k] = childOf(k, part, own) end
+  local list, rig = {}, rigOf(own.rig)
+  local ghost = not was and rig.style.ghost
+  for k, part in ipairs(own.parts) do
+    -- durch einen Geist sieht man hindurch, durch seine Waffen etwas weniger
+    local p, solid = rig.parts[k], ghost
+    if ghost and p and (p.name:match("^tool") or p.name:match("^tip")) then solid = (1 + ghost) / 2 end
+    list[k] = childOf(k, part, own, was, tint, solid)
+  end
   return list
 end
 

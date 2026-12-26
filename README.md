@@ -4,7 +4,7 @@ An add-on cube for the mod [Gloomhaven Enhanced](https://steamcommunity.com/shar
 
 This is an unofficial fan project. You need Tabletop Simulator and the mod, neither is included here.
 
-> **Status:** Version 1.0 has been tried out in the game, including the animations. If a figure behaves strangely, untick "Animations".
+> **Status:** This is version 1.2. The versions before it have been tried out in the game, the two fixes in this one so far only in a simulation of the game. If a figure behaves strangely, untick "Animations".
 
 ## What the cube does
 
@@ -69,6 +69,12 @@ You can also click a group under "Monsters this round" to let it take its turn n
 | Animated 3D figures | on | Off: the original figures come back |
 | Replace cardboard standees only | on | Characters keep the miniatures of the mod |
 | Animations | on | Figures walk, strike, flinch and collapse. Off: they are only carried |
+
+## Versions
+
+- **1.2** (26 December 2026): Missiles of ranged attacks no longer knock figures over. A defeated figure is gone at once, so nothing pushes its coin away.
+- **1.1**: Support for animated twins of the mod's own miniatures and for figures that walk when you drag them. The files of such figures are not part of this repository.
+- **1.0** (25 December 2026): First public version.
 
 ## Limits
 

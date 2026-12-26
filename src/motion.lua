@@ -13,7 +13,6 @@ local pinned = {}           -- GUID -> { o, n }: Nachbarn, die niemand umstoßen
 local moods, mooded = {}, 0 -- GUID -> gesehene Zustände und wann die nächste kleine Geste fällig ist
 local walking = {}          -- GUID -> diese Figur läuft gerade
 local driving = false       -- werden die Bewegungen schon Bild für Bild weitergestellt?
-local ghosts = 0
 local FAR = 1.9             -- ab diesem Abstand ist ein Angriff ein Fernangriff (Nachbarfelder sind 1,52 entfernt)
 local ROUTE = { walk = 0.34, leap = 0.5, stride = 0.55 } -- Sekunden je Feld (steife Figuren hüpfen, bewegliche laufen) und je Sprung
 
@@ -310,11 +309,11 @@ end
 --- Was fliegt bei einem Fernangriff? { Länge, Dicke, Farbe, dreht sich }
 local SHOTS = {
   arrow = { 0.62, 0.05, { 0.46, 0.31, 0.17 } }, bolt = { 0.95, 0.10, { 0.25, 0.75, 0.95 } }, fire = { 0.22, 0.22, { 1, 0.45, 0.08 }, true }, ice = { 0.30, 0.12, { 0.62, 0.90, 1 }, true },
-  stone = { 0.24, 0.24, { 0.45, 0.44, 0.42 }, true }, acid = { 0.18, 0.18, { 0.55, 0.88, 0.15 }, true }, dark = { 0.20, 0.20, { 0.45, 0.20, 0.75 }, true }, light = { 0.20, 0.20, { 1, 0.88, 0.40 }, true },
+  stone = { 0.24, 0.24, { 0.45, 0.44, 0.42 }, true }, ball = { 0.24, 0.24, { 0.13, 0.12, 0.12 }, true }, lance = { 1.05, 0.05, { 0.66, 0.52, 1 } }, acid = { 0.18, 0.18, { 0.55, 0.88, 0.15 }, true }, dark = { 0.20, 0.20, { 0.45, 0.20, 0.75 }, true }, light = { 0.20, 0.20, { 1, 0.88, 0.40 }, true },
 }
 local SHOOTS = {}
 for shot, names in pairs({
-  arrow = { "Archer", "Longbowman", "Tracker", "Aesther Scout", "Quartermaster", "Doomstalker", "Vermling Scout", "Deep Terror" }, bolt = { "Ancient Artillery", "Battle Bot", "Kill Bot" },
+  arrow = { "Archer", "Longbowman", "Tracker", "Quartermaster", "Doomstalker", "Vermling Scout", "Deep Terror" }, bolt = { "Battle Bot", "Kill Bot" }, ball = { "Artillery" }, lance = { "Aesther" },
   fire = { "Flame", "Lava", "Burning", "Torch", "Elder Drake", "Prime Demon", "Living Bomb" }, ice = { "Frost", "Icestorm", "Wind" }, stone = { "Golem", "Earth", "Colossus", "Craghead" },
   acid = { "Spitting", "Thorn", "Infester", "Ooze", "Viper", "Cobra", "Adder", "Swamp" }, light = { "Sun", "Healing", "Mystic", "Spellweaver", "Archon" },
 }) do for _, n in ipairs(names) do SHOOTS[#SHOOTS + 1] = { n, shot } end end
@@ -324,19 +323,23 @@ local function shotOf(o)
   return SHOTS.dark
 end
 
---- Ein Geschoss fliegt im Bogen von a nach b und verschwindet. Es ist nur zum Ansehen da
+--- Ein Geschoss fliegt im Bogen von a nach b und verschwindet. Es ist nur zum Ansehen da und darf niemanden umwerfen: Es entsteht winzig unter
+--- dem Tisch, wird dort körperlos und fliegt erst dann los. Lässt das Spiel ihm seinen Körper, fliegt gar nichts
 local function shoot(o, x, z)
   local p, shot = o.getPosition(), shotOf(o)
   local dx, dz = x - p.x, z - p.z
   local far = math.max(0.1, math.sqrt(dx * dx + dz * dz))
   local yaw = math.deg(math.atan2(dx, dz))
   local a = { x = p.x + dx / far * 0.5, y = p.y + 1.0, z = p.z + dz / far * 0.5 }
-  local color, time, arc = shot[3], 0.16 + 0.045 * far, math.min(0.8, 0.06 * far)
-  local data = { Name = "BlockSquare", Nickname = "", Transform = { posX = a.x, posY = a.y, posZ = a.z, rotX = 0, rotY = yaw, rotZ = 0, scaleX = shot[2], scaleY = shot[2], scaleZ = shot[1] },
+  local color, time, arc, low = shot[3], 0.16 + 0.045 * far, math.min(0.8, 0.06 * far), p.y - 5
+  local data = { Name = "BlockSquare", Nickname = "", Transform = { posX = a.x, posY = low, posZ = a.z, rotX = 0, rotY = yaw, rotZ = 0, scaleX = 0.02, scaleY = 0.02, scaleZ = 0.02 },
     ColorDiffuse = { r = color[1], g = color[2], b = color[3] }, Locked = true, Grid = false, Snap = false, Autoraise = false, Sticky = false, Tooltip = false, GUID = "a5c0de" }
-  spawnObjectData({ data = data, position = { a.x, a.y, a.z }, rotation = { 0, yaw, 0 }, callback_function = function(s)
+  spawnObjectData({ data = data, position = { a.x, low, a.z }, rotation = { 0, yaw, 0 }, sound = false, callback_function = function(s)
     pcall(function() s.interactable = false end)
-    local since = Time.time
+    local airy = Limbs.airy(s)
+    state.facts.shot = airy and "airy" or "solid" -- für die Fehlersuche, steht nur im Spielstand
+    if not airy then return s.destruct() end
+    local since, big = Time.time, false
     everyFrame(function()
       local u = s ~= nil and (Time.time - since) / time or 2
       if u >= 1 then
@@ -345,6 +348,10 @@ local function shoot(o, x, z)
       end
       s.setPosition({ a.x + (x - a.x) * u, a.y + arc * 4 * u * (1 - u) - 0.25 * u, a.z + (z - a.z) * u })
       s.setRotation({ shot[4] and 720 * u or -math.deg(math.atan2(arc * 4 * (1 - 2 * u), far)), yaw, shot[4] and 500 * u or 0 })
+      if not big then
+        big = true
+        s.setScale({ shot[2], shot[2], shot[1] })
+      end
       return true
     end)
   end })
@@ -506,44 +513,16 @@ function F.rise(o)
   end })
 end
 
---- Besiegt: Der Mod nimmt die Figur sofort vom Tisch. Ein Abbild ohne Skript bleibt kurz stehen, fällt um und versinkt
+--- Besiegt: Der Mod nimmt die Figur vom Tisch und lässt im selben Augenblick an ihrer Stelle eine Münze fallen. Dort darf nichts mehr stehen,
+--- sonst prallt die Münze ab und rollt über den Tisch. Deshalb gibt es kein Abbild mehr, das noch versinkt: zusammengebrochen ist sie schon vorher.
+--- Und falls das Spiel zum Abräumen einen Moment länger braucht, ist die Figur bis dahin wenigstens ohne Körper
 function F.vanish(o)
-  if not state.motion or o == nil or ghosts >= 4 then return end
-  local guid, limb = o.getGUID(), Limbs.of(o)
-  local down = state.down[guid]
+  if o == nil then return end
+  if F.is3D(o) then Limbs.airy(o) end
+  local guid = o.getGUID()
   Limbs.forget(guid)
   if playing[guid] then unpin(playing[guid].pins) end
   playing[guid], walking[guid], state.air2[guid], state.down[guid], moods[guid] = nil, nil, nil, nil, nil
-  if not down or resting() or down.limbs and not limb then return end
-  local ok, data = pcall(function() return o.getData() end)
-  if not ok or type(data) ~= "table" or not data.Name then return end
-  for _, k in ipairs({ "States", "ContainedObjects", "AttachedSnapPoints", "AttachedVectorLines", "AttachedDecals", "XmlUI", "CustomUIAssets", "Memo" }) do data[k] = nil end
-  data.LuaScript, data.LuaScriptState, data.GMNotes, data.Nickname, data.Description, data.Tags = "", "", "", "", "", {}
-  data.Locked, data.Tooltip, data.GUID = true, false, nil
-  if limb then Limbs.freeze(limb, data.ChildObjects) end
-  local p, r = o.getPosition(), o.getRotation()
-  ghosts = ghosts + 1
-  local function over(s)
-    ghosts = math.max(0, ghosts - 1)
-    if s ~= nil then s.destruct() end
-  end
-  local spawned = pcall(function()
-    spawnObjectData({ data = data, position = { p.x, p.y, p.z }, rotation = { r.x, r.y, r.z }, callback_function = function(s)
-      pcall(function() s.interactable = false end)
-      local base, since = { x = down.x or p.x, y = down.y or p.y, z = down.z or p.z, yaw = down.yaw or r.y, h = down.h or 0 }, Time.time
-      everyFrame(function()
-        local u = s ~= nil and (Time.time - since) / 1.1 or 2
-        if u >= 1 then
-          over(s)
-          return false
-        end
-        local k = 1 + 2.0 * part(u, 0, 0.45) ^ 2 -- von 27 auf 81 Grad
-        if limb then pose(s, base, { y = -1.6 * smooth(part(u, 0.15, 1)) }) else pose(s, base, { y = 0.03 - 1.5 * smooth(part(u, 0.4, 1)), lx = down.lx * k, lz = down.lz * k }) end
-        return true
-      end)
-    end })
-  end)
-  if not spawned then ghosts = math.max(0, ghosts - 1) end
 end
 
 -- ---------------------------------------------------------------- Zustände
