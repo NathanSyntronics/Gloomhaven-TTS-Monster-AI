@@ -4,7 +4,7 @@ An add-on cube for the mod [Gloomhaven Enhanced](https://steamcommunity.com/shar
 
 This is an unofficial fan project. You need Tabletop Simulator and the mod, neither is included here.
 
-> **Status:** This is version 1.4. Version 1.3 has been in use in the game, the changes in 1.4 have so far only been tried out in a simulation of the game. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 1.5. Version 1.3 has been in use in the game, the changes in 1.4 and 1.5 have so far only been tried out in a simulation of the game. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -14,6 +14,7 @@ This is an unofficial fan project. You need Tabletop Simulator and the mod, neit
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
+- It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
 - It replaces cardboard standees with the animated figures that come with Tabletop Simulator, if you want that.
 
 ## What you still do yourselves
@@ -56,7 +57,7 @@ Only the host needs the file.
 | Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own |
 | Language | Switches between English and German |
 
-You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over.
+You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
 
 ## Settings
 
@@ -73,6 +74,7 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Versions
 
+- **1.5** (26 December 2026): The cube keeps the summon marker (S) of summoned monsters in versions of the mod before 1.3.11, which lose it when a game is saved. Newly summoned monsters get it by themselves. Fixed: a summoned monster that had been exchanged for a 3D figure could drop a coin in spite of its marker, and a new monster could act in its first round if the game had given it the ID of a defeated one.
 - **1.4** (26 December 2026): Figures with moving limbs no longer stand like statues: they breathe, shift their weight and look around, winged ones beat their wings a little. A new switch, "Idle movement", turns that off. Support for bright bases that show the colour of the mod: white for normal monsters, yellow for elites, red for bosses. Wings and spinning parts no longer flutter during attacks in long sessions.
 - **1.3** (26 December 2026): Better poses for figures with moving limbs. Long weapons break when their owner is disarmed, fallen weapons lie flat, and hands rest on the ground instead of going through it. The rules of the monsters are the same as before.
 - **1.2** (26 December 2026): Missiles of ranged attacks no longer knock figures over. A defeated figure is gone at once, so nothing pushes its coin away.
@@ -82,7 +84,8 @@ You can also click a group under "Monsters this round" to let it take its turn n
 ## Limits
 
 - The cube knows the monsters of Gloomhaven (first edition) and Forgotten Circles, but not those of Jaws of the Lion or Frosthaven.
-- It was built with version 1.3 of the mod and Tabletop Simulator 2.0.
+- It does not work with the mod Frosthaven Enhanced yet: it does not know the map tiles and ability cards there.
+- It was built with version 1.3.6 of Gloomhaven Enhanced and Tabletop Simulator 2.0. It has not been tested with later versions of the mod, such as 1.3.13.
 - Pieces that it does not know are reported in the chat and ignored.
 
 ## Spoilers

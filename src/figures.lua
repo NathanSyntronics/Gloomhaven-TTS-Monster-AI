@@ -669,10 +669,12 @@ local function relink(guid, new)
     for _, j in ipairs(m.journal) do fix(j.fig) end
   end
   if pending then fix(pending.fig) end
+  F.stayed(guid)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.perched }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
+  for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
 --- Körper aus Daten entstehen lassen und warten, bis das Skript des Mods darin läuft. Rückgabe: Objekt oder nil
@@ -768,7 +770,8 @@ local function exchange(o, kind, look)
     new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
     new.XmlUI = (new.XmlUI or ""):gsub("(id=\"Frame\" scale=\")[^\"]*", function(a) return a .. bar .. " " .. bar end, 1)
   end
-  if uiOn(o.UI, "summonIcon") then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
+  local summoned = uiOn(o.UI, "summonIcon") or F.summoned(guid)
+  if summoned then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
 
   local angle = (same or renew) and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes.angle or 180
   local hovering = hasTag(o, "Soft-Lock")
@@ -792,6 +795,7 @@ local function exchange(o, kind, look)
   end
   relink(guid, made)
   dressed[guid], turned[guid], gone[guid], bodies[guid], real[guid], minis[guid] = nil, nil, nil, nil, nil, nil
+  if summoned then F.signed(made) end
   if good and look then dress(made, kind, look) end
   stand(made, p.x, made.getPosition().y + floor - bottom(made) + 0.02, p.z)
   if hovering then made.use_gravity = false end

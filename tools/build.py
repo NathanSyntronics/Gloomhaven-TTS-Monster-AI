@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import panel_xml
 
-VERSION = '1.4'
+VERSION = '1.5'
 
 HEAD = '''-- ============================================================================
 -- MONSTER AI for "Gloomhaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
@@ -59,7 +59,7 @@ def read(name):
 def script():
     """All modules in one file. The larger ones get a function of their own: Lua allows only 200 local names per function."""
     table = read('tts.lua')
-    for name in ('panel.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
+    for name in ('panel.lua', 'summons.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
         mark = '--@include ' + name
         assert table.count(mark) == 1, mark
         table = table.replace(mark, 'do local module = function()\n' + read(name) + 'end module() end')

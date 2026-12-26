@@ -26,7 +26,7 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {} }
+  figures = true, paper = true, motion = true, limbs = true, idle = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {} }
 local F, P = {}, {} -- 3D-Figuren (figures.lua) und Bedienfeld (panel.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
 --- Solange ein zweiter Würfel daliegt, ruht dieser hier: sonst tauschen beide die Figuren um die Wette oder ziehen die Monster doppelt
@@ -222,7 +222,7 @@ local function readFigure(o, sheets)
     fig.type = kindOf(o, sheets)
     fig.elite = near(o.getColorTint(), 1, 1, 0)
     fig.team = isAlly(o) and "P" or "M"
-    fig.summoned = s.isSummon == true or uiOn(o.UI, "summonIcon")
+    fig.summoned = s.isSummon == true or uiOn(o.UI, "summonIcon") or F.summoned(fig.guid)
     fig.stats = {
       move = (s.movement or {}).value or 0, fly = (s.movement or {}).type == "Fly", jump = (s.movement or {}).type == "Jump",
       atk = (s.attack or {}).value or 0, range = tonumber(s.range) or 0, target = 1, cond = {}, extra = {},
@@ -834,7 +834,7 @@ local restored = false -- Zustand gerade aus einem Spielstand übernommen, passt
 local function dropOldTable()
   if next(state.seen) == nil then return end
   for guid in pairs(state.seen) do if getObjectFromGUID(guid) ~= nil then return end end
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "perched" }) do state[k] = {} end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "perched", "summons", "called" }) do state[k] = {} end
   state.fresh, state.shown = true, nil
 end
 
@@ -1495,7 +1495,7 @@ local function forget() history, lastMove, journal, outdated = {}, nil, {}, fals
 local function endRound(idle)
   if busy and not idle then outdated = true else forget() end
   local marks = state.marks
-  state.marks = {}
+  state.marks, state.called = {}, {}
   local any = false
   for guid, list in pairs(marks) do
     local o = getObjectFromGUID(guid)
@@ -1802,6 +1802,8 @@ local function suggestForced(world, fig, targets, n, pull)
 end
 
 --- Feld für eine Beschwörung oder gelegte Falle auslosen und grün umranden, oder alle möglichen Felder zeigen
+--@include summons.lua
+
 local function suggestPlace(world, fig, text, target)
   local list = E.emptyNear(world.board, fig, text:find("an das Ziel angrenzend") and target and target.k or nil)
   if #list == 0 then return say(tx("place_none"), GREY) end
@@ -2183,6 +2185,7 @@ function takeTurn(world, fig, group, force)
     end
     for _, w in ipairs(HANDS_ON) do if main:find(w) and not own and (not state.effects or #conditionsIn(main) == 0 or main:find("Stoßen")) then handsOn = true end end
     if main:find("^Beschw") or main:find("^Falle") then suggestPlace(world, fig, main, victim) end
+    F.calls(world, fig, main, victim)
     local n = main:match("^Stoßen (%d+)") or main:match("%+ Stoßen (%d+)") or main:match("Stoßen (%d+) %+")
     for _, t in ipairs(extras) do n = t:match("^Stoßen (%d+)") or n end
     if n and list then suggestForced(world, fig, list, tonumber(n), false) end
@@ -2769,6 +2772,7 @@ local function tick()
   -- nach dem letzten Monster einer Gruppe klickt niemand mehr weiter: sein Zug endet von allein
   if pending and not busy and not run and Time.time - pending.since > 6 then try(settle) end
   try(autoStep)
+  try(F.signs)
   try(F.step)
   if state.unused and not resting() and #getObjectsWithTag("Character") + #getObjectsWithTag("Enemy") > 0 then state.unused = false end
 end
@@ -2985,7 +2989,11 @@ function onObjectPickUp(_, o)
 end
 function onObjectDrop(_, o) if o ~= nil then try(F.dropped, o) end end
 --- Vom Tisch genommen oder besiegt: nichts mehr über die Figur merken
-function onObjectDestroy(o) if o ~= nil and o ~= self then try(F.vanish, o) end end
+function onObjectDestroy(o)
+  if o == nil or o == self then return end
+  try(F.vanish, o)
+  try(F.left, o)
+end
 
 -- ---------------------------------------------------------------- Laden und Speichern
 
@@ -2998,7 +3006,7 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.ready = F.ready() or nil
   t.pins = F.pins()
@@ -3018,7 +3026,7 @@ local function restore(t)
   state.group, state.auto, state.effects, state.random = t.group == true, t.auto ~= false, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   state.figures, state.paper, state.motion, state.limbs, state.idle = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
   state.unused, state.demo = t.unused == true, t.demo == true
