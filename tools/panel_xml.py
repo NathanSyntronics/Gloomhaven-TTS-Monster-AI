@@ -53,14 +53,14 @@ def build():
     Y=728
     # ---- page 1: switches and monster groups
     p=[header('h_set',0)]
-    for i,(k,f) in enumerate([('auto','kiAuto'),('step','kiMode'),('effects','kiEffects'),('random','kiRandom'),('figures','kiFigures'),('paper','kiPaper'),('motion','kiMotion')]):
+    for i,(k,f) in enumerate([('auto','kiAuto'),('step','kiMode'),('effects','kiEffects'),('random','kiRandom'),('figures','kiFigures'),('paper','kiPaper'),('motion','kiMotion'),('calm','kiCalm')]):
         p.append(row(80+i*82,80,text(k+'_t',48,6,W-260,68,48,LIGHT,'MiddleLeft'),tick(k,W-140,10,60),click(k,0,0,W-24,80,'uiPress(%s)'%f,k)))
-    p.append(header('h_groups',666))
+    p.append(header('h_groups',748))
     for i in range(1,ROWS+1):
-        p.append(row(746+(i-1)*96,94,image('g%d_i'%i,34,7,80,80,'Enemy-Icon-Bandit Guard',keep=True),text('g%d_n'%i,136,6,110,82,64,GOLD),
+        p.append(row(828+(i-1)*96,94,image('g%d_i'%i,34,7,80,80,'Enemy-Icon-Bandit Guard',keep=True),text('g%d_n'%i,136,6,110,82,64,GOLD),
             text('g%d_t'%i,268,6,W-660,82,54,LIGHT,'MiddleLeft'),text('g%d_c'%i,W-380,6,150,82,54,BRONZE),image('g%d_on'%i,W-146,17,60,60,'element.checkbox.true',active=False,keep=True),
             click('g%d'%i,0,0,W-24,94,'uiPress(kiGroup%d)'%i,'group'),id='g%d_g'%i,active=False))
-    page1=group('page_main',0,Y,W,746+ROWS*96,*p)
+    page1=group('page_main',0,Y,W,828+ROWS*96,*p)
     # ---- page 2: a question to the players
     p=[box(40,8,W-80,150,LINE,box(3,3,W-86,144,'#15110D')),text('ask_t',70,16,W-140,134,60,GOLD)]
     for i in range(1,WIDE+1): p.append(framed('a%d'%i,40,178+(i-1)*106,W-80,98,'uiPress(kiAnswer%d)'%i,size=48,active=False))
@@ -86,7 +86,7 @@ def build():
        framed('d_reset',40,812,W-80,108,'uiLook(reset)','l_reset')]
     page4=group('page_look',0,Y,W,934,*p,active=False)
     # ---- help line at the bottom; the background grows and shrinks with the page
-    H=Y+178+WIDE*106+170
+    H=Y+max(178+WIDE*106,828+ROWS*96)+176
     foot=el('Panel',12,0,W-24,150,box(28,0,W-80,2,LINE)+text('help',36,12,W-96,126,40,DIM,low=20),id='foot',rectAlignment='LowerLeft',offsetXY='12 14')
     edge=''.join([el('Panel',0,0,W,6,color=BRONZE),el('Panel',0,0,W,6,color=BRONZE,rectAlignment='LowerLeft',offsetXY='0 0'),
         el('Panel',0,0,6,10,color=BRONZE,height='100%'),el('Panel',0,0,6,10,color=BRONZE,height='100%',rectAlignment='UpperRight',offsetXY='0 0'),

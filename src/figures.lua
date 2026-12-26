@@ -51,6 +51,7 @@ for _, list in ipairs({
 }) do for i = 4, #list do SUGGEST[list[i]] = { model = list[1], color = list[2], size = list[3] } end end
 local MARKER = "KI3D"      -- so beginnen die GM-Notizen einer getauschten Figur
 local PACK = "Monster-KI-Figur"      -- dieses Kennzeichen tragen die Vorlagen des Figurenpakets, in ihren GM-Notizen steht "Art|Höhe"
+local SHOW = "Monster-KI-Show"       -- und dieses die Figuren einer Vorführung: Sie sind fertig, zu lernen gibt es daran nichts
 local PRIVATE = "monster-ki.invalid" -- steckt in den Adressen, solange die Dateien nur auf dem eigenen Rechner liegen
 local PACKED = { model = "own", color = "plain", size = 100 }
 local DISC = 1.3           -- so breit ist jedes Plättchen auf dem Tisch (Nachbarfelder sind 1,52 entfernt)
@@ -64,6 +65,11 @@ local PLATE = { TEMPLATE = 2.266, KOBOLD = 1, SKELETON_KNIGHT = 0.94, THIEF = 1.
 local SCULPTED, CARDBOARD = { "168489795120", "102394688242" }, { "968723247317940648" }
 -- Einige dieser Miniaturen kennt der Würfel auch in Einzelteilen, unter der Nummer aus ihrer Adresse
 local PIECES = "mod:"
+-- Alle beweglichen Figuren des Pakets stehen auf demselben hellen Plättchen: So ist die Farbe, die der Mod ihnen gibt, auf einen Blick zu sehen
+-- (weiß = normal, gelb = Elite, Beschwörungen in der Farbe ihrer Klasse). "+" und eine Art = was bei ihr fest auf dem Boden steht, zum Beispiel ein Nest
+local PLATES, GROUND = "+disc", "+"
+-- Das Rot des Mods für Bosse ist so dunkel, dass es auf dem Tisch fast schwarz wirkt
+local BOSS, MOD_BOSS = { 0.88, 0.05, 0.04 }, { 0.525, 0.118, 0.122 }
 local BAR = 1.075 * 0.2    -- Maßstab der Anzeige über den Standees
 -- diese Angaben gehören zur Figur des Mods und ziehen mit um, der Rest beschreibt den Körper
 local OWN = {}
@@ -160,12 +166,20 @@ do
   function F.ready() return next(given) ~= nil end
 end
 
---- Eigene Figur einer Art, von Hand übernommen (data) oder aus dem Paket (mesh). Auch hier gilt eine Vorlage für alle Sonderfassungen
+--- Eigene Figur einer Art, von Hand übernommen (data) oder aus dem Paket (mesh), und unter welchem Namen sie geführt wird. Auch hier gilt eine
+--- Vorlage für alle Sonderfassungen
 local function ownOf(kind)
-  if state.own[kind] then return state.own[kind] end
+  if state.own[kind] then return state.own[kind], kind end
   if SUGGEST[kind] then return nil end
-  for name, own in pairs(state.own) do if own.mesh and kind:sub(1, #name + 1) == name .. " " then return own end end
+  for name, own in pairs(state.own) do if own.mesh and kind:sub(1, #name + 1) == name .. " " then return own, name end end
 end
+
+--- Das gemeinsame Plättchen, wenn diese Figur darauf stehen kann
+local function plateOf(own) return own and own.mesh and own.rig and own.parts and state.own[PLATES] or nil end
+
+--- Rot, wie der Mod es Bossen gibt (auf dem Tisch oder noch im Vorrat)?
+local function bossRed(c) return c ~= nil and c.r > 0.3 and c.r < 0.62 and c.g < 0.15 and c.b < 0.15 end
+local function near3(c, d) return c ~= nil and math.abs(c.r - d[1]) + math.abs(c.g - d[2]) + math.abs(c.b - d[3]) < 0.03 end
 
 --- Eingestelltes Aussehen einer Art, auch wenn der Tausch gerade abgeschaltet ist; model = nil heißt: die Figur des Mods bleibt
 local function chosen(kind)
@@ -181,7 +195,9 @@ local function chosen(kind)
   -- vertauscht das Spiel beim Einlesen vorn und hinten, stehen alle Figuren des Pakets verkehrt herum
   if look.model == "own" and own.mesh and state.mirror and state.mirror.z < 0 then look.turn = (look.turn + 180) % 360 end
   -- eine neu übernommene eigene Figur ist ein anderer Körper als die vorige
-  look.body = look.model == "own" and "own" .. own.id or look.model
+  -- das gehört auch zum Körper: Figuren, die noch auf ihrem alten dunklen Plättchen stehen, tauschen sich dadurch von selbst aus
+  local plate = look.model == "own" and plateOf(own)
+  look.body = look.model == "own" and "own" .. own.id .. (plate and "+" .. plate.id or "") or look.model
   return look
 end
 
@@ -589,8 +605,9 @@ local function dress(o, kind, look)
   end)
   if look.model ~= "own" or look.color ~= "plain" then
     pcall(paint, o, look.body, tintOf(look)) -- auch "plain": vielleicht ist von einem früheren Würfel noch eine Farbe übrig
-  elseif dressed[guid] then
-    -- eigene Figuren zeigen auf dem Rand ihres Plättchens die Farbe des Mods (gelb = Elite), die darf hier niemand übermalen
+  end
+  if look.model == "own" and (look.color ~= "plain" or dressed[guid]) then
+    -- das Plättchen einer eigenen Figur zeigt die Farbe des Mods (gelb = Elite), die darf hier niemand übermalen
     pcall(function() o.setColorTint(o.getColorTint()) end)
   end
   local off = {}
@@ -673,11 +690,13 @@ local function build(data, pos, angle)
   return new
 end
 
---- Körper einer eigenen Figur
-local function bodyOf(own)
+--- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie
+local function bodyOf(own, name)
   if own.data then return JSON.decode(own.data) end
-  return { Name = "Custom_Model", CustomMesh = { MeshURL = own.mesh, DiffuseURL = own.image, NormalURL = "", ColliderURL = own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 1,
-    CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = Limbs.children(own) }
+  local plate, parts = plateOf(own), Limbs.children(own)
+  if plate and state.own[GROUND .. name] then parts[#parts + 1] = Limbs.ground(state.own[GROUND .. name], own) end
+  return { Name = "Custom_Model", CustomMesh = { MeshURL = plate and plate.mesh or own.mesh, DiffuseURL = plate and plate.image or own.image, NormalURL = "", ColliderURL = own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 1,
+    CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = parts }
 end
 
 --- Körper eines Zwillings: alles vom Original, nur besteht das Netz aus Einzelteilen
@@ -706,11 +725,12 @@ local function exchange(o, kind, look)
   local ok, saved = pcall(function() return o.call("onSave") end)
   if ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
 
-  -- neuer Körper
-  local new, s, y = {}, 1, p.y
+  -- neuer Körper. renew = die Figur war schon eine aus dem Paket und bekommt nur ihre neue Fassung
+  local new, s, y, renew = {}, 1, p.y, false
   if look then
     if look.twin then new = twinOf(look.twin, notes and notes.rest or old, old.ColorDiffuse)
-    elseif look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end else new.Name = "rpg_" .. look.model end
+    elseif look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end renew = notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
+    else new.Name = "rpg_" .. look.model end
     s = scaleOf(look, fit)
     if fit.sole then y = floor + fit.sole * s + 0.02 end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s }
@@ -721,6 +741,10 @@ local function exchange(o, kind, look)
     return false
   end
   for k in pairs(OWN) do new[k] = old[k] end
+  -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
+  local bright = look and look.model == "own" and not look.twin and plateOf(ownOf(kind)) ~= nil
+  local red = bright and bossRed(old.ColorDiffuse) and BOSS or not bright and near3(old.ColorDiffuse, BOSS) and MOD_BOSS
+  if red then new.ColorDiffuse = { r = red[1], g = red[2], b = red[3] } end
   -- bis sie fertig ist, steht die neue Figur fest an ihrem Platz: so fällt sie auf niemanden
   new.Locked = true
 
@@ -746,7 +770,7 @@ local function exchange(o, kind, look)
   end
   if uiOn(o.UI, "summonIcon") then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
 
-  local angle = same and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes.angle or 180
+  local angle = (same or renew) and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes.angle or 180
   local hovering = hasTag(o, "Soft-Lock")
   Limbs.forget(guid)
   destroyObject(o)
@@ -865,9 +889,9 @@ end
 
 --- Die Vorlagen auf dem Tisch, eine je Art: { kind, o, tall, ed }. Von den Figuren gibt es mehrere Ausgaben; stehen verschiedene da,
 --- gilt die neueste. Bei doppelten bleibt es bei der, die der Würfel schon kennt
-local function templates()
+local function templates(tag)
   local best, list = {}, {}
-  for _, o in ipairs(getObjectsWithTag(PACK)) do
+  for _, o in ipairs(getObjectsWithTag(tag)) do
     local kind, tall, rig = (o.getGMNotes() or ""):match("^([^|]*)|([%d%.]+)|?(.*)$")
     if kind and not isContainer(o) and not o.spawning then
       local ed, b, known = edition(o), best[kind], false
@@ -886,12 +910,12 @@ end
 --- Vorlagen des Figurenpakets, die auf dem Tisch stehen, in den Würfel übernehmen. Nach dem Hochladen in die Steam Cloud haben sie
 --- neue Adressen, dann gelten die
 local function adopt()
-  local list, broken, private = templates(), 0, 0
+  local list, broken, private = templates(PACK), 0, 0
   if #list == 0 and not pack.news then return end
   local total = 0
   for _, t in ipairs(list) do
     local kind, guid = t.kind, t.o.getGUID()
-    if boundsOf(t.o, true).y < (t.rig and 0.05 or 0.25) then -- bei beweglichen Figuren zählt vielleicht nur das Plättchen
+    if boundsOf(t.o, true).y < (kind:sub(1, 1) == GROUND and 0.01 or t.rig and 0.05 or 0.25) then -- bei beweglichen Figuren zählt vielleicht nur das Plättchen
       -- lädt noch, oder die Dateien fehlen
       pack.since[guid] = pack.since[guid] or Time.time
       if Time.time - pack.since[guid] > 12 then broken = broken + 1 end
@@ -927,7 +951,7 @@ function F.join(list)
   for _, o in ipairs(list) do
     if not Limbs.of(o) and F.is3D(o) and not o.spawning then
       local notes = notesOf(o)
-      local id = notes and tostring(notes.model):match("^own(.+)$")
+      local id = notes and tostring(notes.model):match("^own([^+]+)")
       if id then for _, own in pairs(state.own) do if own.id == id then Limbs.attach(o, own.rig) break end end end
     end
   end
@@ -939,10 +963,12 @@ function F.show(most)
   if showing or not state.motion then return end
   showing = true
   local c, near = self.getPosition(), {}
-  for _, t in ipairs(templates()) do
-    if t.rig then
-      local p = t.o.getPosition()
-      near[#near + 1] = { t = t, d = (p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 }
+  for _, tag in ipairs({ SHOW, PACK }) do
+    for _, t in ipairs(templates(tag)) do
+      if t.rig then
+        local p = t.o.getPosition()
+        near[#near + 1] = { t = t, d = (p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 }
+      end
     end
   end
   table.sort(near, function(a, b) return a.d < b.d end)
@@ -951,12 +977,13 @@ function F.show(most)
     local f = Limbs.attach(near[i].t.o, near[i].t.rig)
     if f then cast[#cast + 1] = f end
   end
-  for i, f in ipairs(cast) do Wait.time(function() if Limbs.of(f.o) == f then long = math.max(long, Limbs.show(f)) end end, 0.3 * i) end
-  Wait.time(function() showing = false end, #cast > 0 and 26 or 1.5)
+  for i, f in ipairs(cast) do Wait.time(function() if Limbs.of(f.o) == f then long = math.max(long, Limbs.show(f, 7)) end end, 0.3 * i) end
+  Wait.time(function() showing = false end, #cast > 0 and 34 or 1.5)
   return #cast, #near
 end
 function F.movable() return Limbs.count(), Limbs.stiff() end
 function F.again() Limbs.again() end
+function F.calm() Limbs.calm() end
 
 --- Regelmäßiger Blick auf den Tisch: neue Figuren tauschen, umgestellte neu einkleiden
 function F.step()
@@ -982,6 +1009,8 @@ function F.step()
         slipped[guid] = (slipped[guid] or 0) + 1
         try(dress, f.o, f.kind, look)
       end
+      -- der Mod hat einem Boss wieder sein dunkles Rot gegeben, zum Beispiel beim Laden
+      if look.model == "own" and not look.twin and plateOf(ownOf(f.kind)) and bossRed(f.o.getColorTint()) then f.o.setColorTint(BOSS) end
     end
   end
   waiting = now

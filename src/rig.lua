@@ -23,13 +23,14 @@ local function axis(x, y, z, deg)
   local s = sin(h) / l
   return { x * s, y * s, z * s, cos(h) }
 end
---- Nicken (x), Drehen (y), Neigen (z) in Grad
+--- Nicken (x), Drehen (y), Neigen (z) in Grad: erst neigen, dann nicken, dann drehen, alles in einem Schritt
+local HALF = pi / 360
 local function turn(px, py, pz)
-  local q = ONE
-  if py and py ~= 0 then q = axis(0, 1, 0, py) end
-  if px and px ~= 0 then q = qmul(q, axis(1, 0, 0, px)) end
-  if pz and pz ~= 0 then q = qmul(q, axis(0, 0, 1, pz)) end
-  return q
+  local cx, sx, cy, sy, cz, sz = 1, 0, 1, 0, 1, 0
+  if px and px ~= 0 then cx, sx = cos(px * HALF), sin(px * HALF) end
+  if py and py ~= 0 then cy, sy = cos(py * HALF), sin(py * HALF) end
+  if pz and pz ~= 0 then cz, sz = cos(pz * HALF), sin(pz * HALF) end
+  return { cy * sx * cz + sy * cx * sz, sy * cx * cz - cy * sx * sz, cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz }
 end
 local function slerp(a, b, t)
   if t <= 0 then return a elseif t >= 1 then return b end
@@ -64,6 +65,14 @@ local function part(u, a, b) return clamp((u - a) / (b - a)) end
 local function lerp(a, b, t) return a + (b - a) * t end
 local function conj(q) return { -q[1], -q[2], -q[3], q[4] } end
 
+-- Was sich von selbst regt, wiederholt sich nach so vielen Sekunden: Dann genügt es, eine Runde davon auszurechnen und sich zu merken
+R.LOOP = 12
+--- Schwingung, die in einer Runde n-mal hin- und hergeht. Der Takt steht immer fest, überblendet wird nur der Ausschlag: Wer stattdessen den Takt
+--- verändert, bringt nach einer Stunde Spielzeit alles zum Flattern
+local function beat(n, t, a) return sin(n * pi / 6 * t + (a or 0)) end
+--- Winkel, der sich in einer Runde n-mal ganz herumdreht, von -180 bis 180
+local function round(n, t) return (30 * n * t + 180) % 360 - 180 end
+
 -- ---------------------------------------------------------------- Skelett
 
 -- Bezugsteil für die Drehung; wer hier fehlt, dreht sich mit dem Teil, an dem er hängt
@@ -94,12 +103,13 @@ end
 
 --- Aus einer Haltung die Lage aller Teile: je Teil { q = Drehung, x, y, z = Verschiebung, s = Maßstab }.
 --- pose = { [Teil] = Drehung, body = Drehung des ganzen Körpers, x, y, z = Verschiebung des Körpers, free = { [Teil] = { q, x, y, z, t } } }
-function R.place(rig, pose)
+--- skip = { [Nummer] = true }: diese Teile (und was an ihnen hängt) braucht gerade niemand
+function R.place(rig, pose, skip)
   local out, bq = {}, pose.whole or rig.kind == "man" and pose.body or ONE
   local cx, cy, cz = pose.cx or 0, pose.cy or 0, pose.cz or 0 -- Punkt, um den sich der ganze Körper dreht
   local bx, by, bz = qrot(bq, -cx, -cy, -cz)
   bx, by, bz = bx + cx + (pose.x or 0), by + cy + (pose.y or 0), bz + cz + (pose.z or 0)
-  for k, p in ipairs(rig.parts) do
+  for k, p in ipairs(rig.parts) do if not (skip and skip[k]) then
     local up, f = out[p.up], out[p.frame]
     -- ohne eigene Angabe bewegt sich ein Teil starr mit dem mit, an dem es hängt
     local own = pose[p.name]
@@ -141,7 +151,7 @@ function R.place(rig, pose)
       o.q, o.x, o.y, o.z = q, fx, fy, fz
     end
     out[k] = o
-  end
+  end end
   return out
 end
 
@@ -436,7 +446,57 @@ function man.stance(rig, name)
     align(rig, p)
     p.spell = 0 -- wer nicht bei Sinnen oder entwaffnet ist, hält keinen Zauber aufrecht
   end
+  p.mood = name
   return complete(rig, p)
+end
+
+--- Eine Drehung zu der hinzufügen, die ein Teil in seiner Grundhaltung hat
+local function add(p, home, n, q) p[n] = home[n] and qmul(q, home[n]) or q end
+
+--- Ruhe: home ist die Grundhaltung, t die Zeit in Sekunden, w = 0 bis 1, wie sehr sie sich regt. Atmen, das Gewicht verlagern, sich umsehen.
+--- Wer gelähmt ist, taumelt, wer gefesselt ist, zerrt an seinen Ketten
+function man.idle(rig, home, t, w)
+  local p, st, m = {}, rig.style, home.mood
+  for k, v in pairs(home) do p[k] = v end
+  if m == "down" or w <= 0 then return p end
+  local breath, sway, slow = beat(3, t), beat(2, t, 0.7), st.walk == "heavy" and 1.25 or st.walk == "shamble" and 1.7 or 1
+  local look = 0.62 * beat(1, t, 0.4) + 0.38 * beat(3, t, 1.9)
+  local nod = 0.6 * beat(2, t, 2.6) + 0.4 * beat(5, t, 0.2)
+  local stand = st.seat and 0.3 or 1
+  --- aus der Hüfte: Die Beine drehen sich gegen, damit die Füße stehen bleiben
+  local function hips(q)
+    add(p, home, "pelvis", q)
+    local fix = qmul(conj(p.pelvis), home.pelvis or ONE)
+    for _, n in ipairs({ "legR", "legL", "shinR", "shinL" }) do if rig.at[n] then add(p, home, n, fix) end end
+  end
+  if m == "stun" then
+    hips(turn(2.6 * w * stand * beat(3, t, pi / 2), 0, 3.2 * w * stand * beat(3, t)))
+    add(p, home, "chest", turn(1.6 * w * beat(2, t), 0, 1.8 * w * beat(3, t, -0.5)))
+    add(p, home, "head", turn(3 * w * beat(3, t, 0.8), 2 * w * beat(2, t), 7 * w * beat(3, t, -0.7)))
+    return p
+  end
+  if m == "bound" then
+    local tug = beat(4, t) * (0.6 + 0.4 * beat(1, t))
+    hips(turn(0, 2 * w * stand * tug, 0.8 * w * stand * tug))
+    add(p, home, "chest", turn(1.6 * w * breath, 4.5 * w * tug, -1.6 * w * tug))
+    add(p, home, "head", turn(1.5 * w * nod, -5 * w * tug + 3 * w * look, 0))
+  else
+    hips(turn(w * slow * stand * beat(2, t, 1.9), 0, 1.9 * w * slow * stand * sway))
+    add(p, home, "chest", turn(2.3 * w * breath, 3 * w * beat(2, t, 2.2), -1.1 * w * slow * sway))
+    add(p, home, "head", turn(1.8 * w * nod - 1.2 * w * breath, (m == "disarm" and 4 or 8) * w * look, 1.6 * w * slow * slow * beat(2, t, 0.2)))
+  end
+  -- Arme schwingen nur, wenn nicht beide Hände dasselbe halten
+  if not (st.two or st.hold or st.both or st.attack == "shoot" or st.attack == "bolt" or st.attack == "smash" or st.attack == "play") then
+    for i, side in ipairs({ "R", "L" }) do
+      local a, b = 3.1 * w * slow * beat(3, t, i == 1 and 0.9 or 2.2), 2 * w * beat(2, t, i == 1 and 0 or 1.3)
+      -- ein langer Stab steht auf dem Boden, da hält die Hand still
+      if (st["back" .. side] or 0) > 0.45 and not st["shield" .. side] then a, b = 0.25 * a, 0.25 * b end
+      if rig.at["arm" .. side] then add(p, home, "arm" .. side, turn(a, 0, b)) end
+      if rig.at["fore" .. side] then add(p, home, "fore" .. side, turn(1.7 * a, 0, b)) end
+      if rig.at["tool" .. side] then add(p, home, "tool" .. side, turn(1.9 * a, 0, b)) end
+    end
+  end
+  return p
 end
 
 --- Schritte: phase 0 bis 1 ist ein Doppelschritt
@@ -730,6 +790,50 @@ function quad.stance(rig, name)
       end
     end
   end
+  p.mood = name
+  return p
+end
+
+--- Ruhe: Flanken heben und senken sich, der Kopf pendelt, der Schwanz schlägt. Die Beine bleiben stehen, wo sie sind
+function quad.idle(rig, home, t, w)
+  local p, st, m = {}, rig.style, home.mood
+  for k, v in pairs(home) do p[k] = v end
+  if m == "down" or w <= 0 then return p end
+  local maw, breath = st.attack == "maw", beat(3, t)
+  local look = 0.62 * beat(1, t, 0.4) + 0.38 * beat(3, t, 1.9)
+  -- je weiter der Kopf vor dem Hals sitzt, desto weniger muss er sich drehen
+  local k = rig.parts[rig.at.neck or 0]
+  if k and rig.at.head then
+    local h = rig.parts[rig.at.head]
+    look = look * min(1, 0.30 / sqrt((h.at[1] + h.dir[1] - k.at[1]) ^ 2 + (h.at[3] + h.dir[3] - k.at[3]) ^ 2 + 1e-6))
+  end
+  local d = nil
+  if m == "stun" then
+    d = turn(2.0 * w * beat(3, t, pi / 2), 0, 2.8 * w * beat(3, t))
+    add(p, home, "neck", turn(2.5 * w * beat(3, t, 0.8), 0, 4 * w * beat(3, t, -0.7)))
+    add(p, home, "head", maw and turn(4 * w * beat(2, t)) or turn(2 * w * beat(2, t), 0, 5 * w * beat(3, t, -0.7)))
+  else
+    local calm = m == "disarm" and 0.6 or 1
+    d = maw and turn(1.2 * w * beat(2, t, 1.9), 1.8 * w * look, 1.4 * w * beat(2, t)) or turn(0.8 * w * beat(2, t, 1.9), 0, 1.1 * w * beat(2, t))
+    if m == "bound" then d = qmul(d, turn(0, 2.4 * w * beat(4, t), 0)) end
+    add(p, home, "neck", turn(2.4 * w * breath, 4.5 * w * calm * look, 0))
+    -- ein Maul atmet mit offenem Rachen
+    add(p, home, "head", maw and turn(4.5 * w * calm * beat(3, t, 0.6)) or turn(2.6 * w * beat(5, t, 0.3) * calm - 1.2 * w * breath, 6.5 * w * calm * look, 2 * w * beat(2, t)))
+  end
+  add(p, home, "body", d)
+  -- Gegendrehung der Beine, damit die Füße nicht rutschen
+  local fix = qmul(conj(p.body), home.body or ONE)
+  for _, n in ipairs(LEGS) do
+    if rig.at[n] then add(p, home, n, fix) end
+    if rig.at[n .. "2"] then add(p, home, n .. "2", fix) end
+  end
+  -- nur in der Höhe: An der Breite erkennt der Würfel die Teile in einem geladenen Spielstand wieder
+  if rig.at.body then p.size = { body = { 1, 1 + 0.016 * w * breath, 1 } } end
+  if rig.at.tail then add(p, home, "tail", turn(3 * w * beat(2, t), (m == "stun" and 4 or 11) * w * beat(3, t, 0.5), 0)) end
+  if rig.at.rider then
+    add(p, home, "rider", turn(1.8 * w * breath, 4 * w * look, 1.2 * w * beat(2, t)))
+    if m ~= "disarm" then for i, n in ipairs({ "armR", "foreR", "toolR" }) do if rig.at[n] then add(p, home, n, turn((1.4 + 0.6 * i) * w * beat(3, t, 0.9))) end end end
+  end
   return p
 end
 
@@ -869,10 +973,37 @@ R.quad = quad
 -- Hier ist eine Haltung eine Liste von Reglern: lean = nach vorn geneigt, roll = zur Seite, yaw = gedreht (Grad), x, y, z = Verschiebung,
 -- squash = gestaucht (1 = normal), head = Kopf und Hals nach vorn, tent = Fangarme und Arme nach vorn, droop = lassen sie hängen,
 -- dash = Schwarm stößt nach vorn, spread = Schwarm stiebt auseinander, fall = Schwarm fällt herunter, flip = liegt auf dem Rücken, sink = versinkt,
--- roller = Rollwinkel, long = Zunge, glow = pulsiert, live = wie lebhaft es sich von selbst regt (1 = normal)
+-- roller = Rollwinkel, long = Zunge, glow = pulsiert, live = wie lebhaft es sich von selbst regt (1 = normal),
+-- puls = nur in der Höhe gedehnt (daran ändert sich die Breite nicht, an der der Würfel die Teile in einem geladenen Spielstand wiedererkennt)
 local wild = {}
 
-function wild.stance(rig, name)
+--- Ruhe: Fangarme, Köpfe, Ringe und Flügel regen sich schon von selbst (wild.pose). Dazu wiegt sich das Ganze, bebt oder wippt, je nach Körper
+function wild.idle(rig, home, t, w)
+  local o, st, m = {}, rig.style, home.mood
+  for k, v in pairs(home) do o[k] = v end
+  if m == "down" or w <= 0 then return o end
+  local function more(k, v) o[k] = (o[k] or 0) + v * w end
+  if rig.at.muzzle then
+    -- das Geschütz sucht langsam sein Ziel
+    if m == "stun" then more("yaw", 5 * beat(1, t)) elseif m ~= "disarm" then more("gun", 2.4 * beat(2, t)) more("yaw", 3 * beat(1, t, 1)) end
+  elseif rig.at.c1 or st.fall == "sink" then
+    -- Schwärme und schwere Dinge aus Stein wiegen sich nicht; eine Stachelkugel ruckt hin und her
+    if st.move == "roll" then more("roller", 5 * beat(2, t)) end
+  elseif st.soft then
+    more("puls", 0.07 * beat(3, t)) more("roll", 5 * beat(2, t)) more("lean", 4 * beat(3, t, 1.2))
+  elseif st.spring then more("roll", 3 * beat(5, t)) more("lean", 2.2 * beat(4, t, 1))
+  elseif st.fall == "tilt" and st.move == "glide" then more("roll", 0.9 * beat(2, t)) more("lean", 0.7 * beat(3, t, 1))
+  else
+    local k = m == "stun" and 1.8 or 1
+    more("roll", 1.7 * k * beat(2, t)) more("lean", 1.5 * k * beat(3, t, 1.2))
+    if st.move == "hop" then more("puls", 0.022 * beat(4, t, 0.5)) end
+    if st.move == "slither" then more("yaw", 1.8 * beat(2, t, 2)) more("head", 2.5 * beat(3, t, 2)) end
+    if st.move == "glide" then more("y", 0.012 * (1 + beat(3, t))) end
+  end
+  return o
+end
+
+local function wildStance(rig, name)
   local fall = rig.style.fall
   if rig.at.muzzle then
     -- ein Geschütz: entwaffnet = das Rohr ist gebrochen, besiegt = es stürzt aus seiner Gabel
@@ -895,6 +1026,11 @@ function wild.stance(rig, name)
     return { sink = 0.10, lean = 16, squash = 0.70, wide = 1.08, head = 52, droop = 1, live = 0 } -- "droop"
   end
   return {}
+end
+function wild.stance(rig, name)
+  local o = wildStance(rig, name)
+  o.mood = name
+  return o
 end
 
 function wild.walk(rig, home, phase)
@@ -952,14 +1088,13 @@ end
 --- Aus den Reglern die Drehungen aller Teile, t = Zeit in Sekunden
 function wild.pose(rig, o, t)
   local p, live = { size = {}, move = {} }, o.live or 1
-  local slow = rig.style.slow and 0.6 or 1
   local base = rig.parts[rig.at.trunk or 0]
   local sq, wide = o.squash or 1, o.wide or 1
   -- Schleim zeigt in der Höhe, was andere mit der Neigung zeigen
   if rig.style.soft and not o.wide then sq = 1 + (sq - 1) * 1.7 end
-  local breath = 1 + (rig.style.still and 0 or 0.018) * live * sin(t * 2.1)
+  local breath = 1 + (rig.style.still and 0 or 0.018) * live * beat(4, t)
   if sq ~= 1 or wide ~= 1 or not rig.at.c1 then
-    local s = sq * breath
+    local s = sq * breath * (1 + (o.puls or 0))
     local w = wide * (1 / sqrt(max(0.3, sq)) * 0.6 + 0.4)
     for _, q in ipairs(rig.parts) do if not q.name:match("^spin") and q.name ~= "stars" and q.name ~= "bonds" then p.size[q.name] = { w, s, w } end end
   end
@@ -969,38 +1104,43 @@ function wild.pose(rig, o, t)
   local at = base and base.at or { 0, 0.1, 0 }
   p.cx, p.cy, p.cz = at[1], rig.style.move == "roll" and 0.12 or at[2], at[3]
   p.x, p.y, p.z = o.x or 0, (o.y or 0) - (o.sink or 0), o.z or 0
-  if o.fly and rig.style.air then p.y = p.y + 0.03 * sin(t * 5) end
+  if o.fly and rig.style.air then p.y = p.y + 0.03 * min(1, o.fly) * sin(t * 5) end
   local flipped = o.flip or 0
+  -- wie schnell etwas kreist, hängt nicht von der Lebhaftigkeit ab; nur wer erlahmt, dreht sich in seine Ruhelage zurück
+  local spin = min(1, live)
   for k, q in ipairs(rig.parts) do
     local n, seed = q.name, k * 1.7
     if n == "head" or n == "neck" then
-      p[n] = turn((o.head or 0) * soft * (rig.at.neck and 0.5 or 1) + 3 * live * sin(t * 1.7 + seed), 5 * live * sin(t * 0.9 + seed), 0)
+      p[n] = turn((o.head or 0) * soft * (rig.at.neck and 0.5 or 1) + 3 * live * beat(3, t, seed), 5 * live * beat(2, t, seed), 0)
     elseif n:match("^h%d") then
-      p[n] = turn((o.head or 0) * 0.9 + 6 * live * sin(t * 1.6 + seed), 8 * live * sin(t * 1.1 + seed), 0)
-    elseif n == "tail" then p[n] = turn(0, 14 * live * sin(t * 1.4) + (o.yaw or 0) * -1.5, 0)
-    elseif n == "flag" then p[n] = turn(5 * live * sin(t * 1.9) - (o.lean or 0) * 0.8, 0, 2 * live * sin(t * 1.3))
+      p[n] = turn((o.head or 0) * 0.9 + 6 * live * beat(3, t, seed), 8 * live * beat(2, t, seed), 0)
+    elseif n == "tail" then p[n] = turn(0, 14 * live * beat(3, t) + (o.yaw or 0) * -1.5, 0)
+    elseif n == "flag" then p[n] = turn(5 * live * beat(4, t) - (o.lean or 0) * 0.8, 0, 2 * live * beat(3, t))
     elseif n == "tongue" then
       local l = o.long or 1
       p.size[n] = { 0.6 + 0.4 / max(0.5, l), l, l }
-      p[n] = turn(l > 1 and 34 * min(1, l - 1) or 4 * live * sin(t * 2))
+      p[n] = turn(l > 1 and 34 * min(1, l - 1) or 4 * live * beat(4, t))
     elseif n == "ball" then
-      p[n] = turn(3 * live * sin(t * 0.7), 9 * live * sin(t * 0.53), 0)
-      if rig.style.move == "glide" then p[n] = turn(0, t * 24 * live) end
+      p[n] = turn(3 * live * beat(2, t), 9 * live * beat(1, t), 0)
+      if rig.style.move == "glide" then p[n] = turn(0, round(1, t) * spin) end
       if o.glow then p.size[n] = 1 + o.glow end
     elseif n == "gun" then
-      p[n] = turn(-(o.gun or 0), (rig.style.still and 0 or 4) * live * sin(t * 0.6))
+      p[n] = turn(-(o.gun or 0), (rig.style.still and 0 or 4) * live * beat(1, t))
       if o.back then p.move[n] = { 0, 0, -o.back } end
-    elseif n:match("^wheel") or n == "saw" then p[n] = axis(q.dir[1], q.dir[2], q.dir[3], n == "saw" and t * 400 * live or (o.gun or 0) * 14)
-    elseif n:match("^spin") then p[n] = turn(0, t * (rig.style.move == "glide" and 34 or 20) * live * (o.spin and 1 or 1))
-    elseif n == "ringA" then p[n] = qmul(axis(1, 0, 0.3, 14 * sin(t * 0.8)), turn(0, t * 30 * live))
-    elseif n == "ringB" then p[n] = qmul(axis(0.3, 0, 1, 14 * sin(t * 0.7 + 1)), turn(0, -t * 26 * live))
+    elseif n:match("^wheel") then p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (o.gun or 0) * 14)
+    elseif n == "saw" then
+      -- läuft im Leerlauf langsam und kreischt erst beim Zuschlagen
+      p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (abs(o.tent or 0) > 6 and t * 760 % 360 or round(2, t)) * spin)
+    elseif n:match("^spin") then p[n] = turn(0, round(1, t) * spin)
+    elseif n == "ringA" then p[n] = qmul(axis(1, 0, 0.3, 14 * beat(2, t)), turn(0, round(1, t) * spin))
+    elseif n == "ringB" then p[n] = qmul(axis(0.3, 0, 1, 14 * beat(1, t, 1)), turn(0, -round(1, t) * spin))
     elseif n:match("^t%d") then
       -- nach vorn schlagen: Drehung um die Achse quer zur Figur; hängen lassen: Spitze nach unten
       local up = q.dir[2] / max(q.long, 0.01)
       local reach = (o.tent or 0) * soft * (1 + 0.15 * sin(seed))
       -- ein Fangarm, der aus dem Boden kommt, schlägt höchstens bis auf den Boden
       if rig.style.flat and q.at[2] < 0.35 and reach > 0 then reach = min(reach, max(0, math.deg(math.atan2(q.dir[2], q.dir[3])) - 24)) end
-      local swing = turn(reach + 7 * live * sin(t * 1.5 + seed), 0, 6 * live * sin(t * 1.2 + seed * 2))
+      local swing = turn(reach + 7 * live * beat(3, t, seed), 0, 6 * live * beat(2, t, seed * 2))
       local d = o.droop or 0
       if d > 0 then swing = qmul(slerp(ONE, between(q.dir, { q.dir[1] * 1.1, (rig.style.flat and 0.16 or -0.35) * q.long, q.dir[3] * 1.1 }), d * (up > -0.2 and (rig.style.flat and 1 or 0.75) or 0.2)), swing) end
       p[n] = swing
@@ -1013,7 +1153,7 @@ function wild.pose(rig, o, t)
         -- sackt zusammen: die Beine spreizen sich, statt im Boden zu verschwinden
         p[n] = axis(q.dir[3], 0, -q.dir[1], -120 * o.sink)
       end
-    elseif n:match("^s%d") then p.move[n] = { 0.02 * sin(t * 1.3 + seed), 0.05 * live * sin(t * 1.9 + seed) - 0.6 * (o.fall or 0), 0.03 * sin(t * 1.1 + seed) }
+    elseif n:match("^s%d") then p.move[n] = { 0.02 * beat(2, t, seed), 0.05 * live * beat(4, t, seed) - 0.6 * (o.fall or 0), 0.03 * beat(3, t, seed) }
       if (o.droop or 0) >= 1 then p.size[n] = 0.01 end
     elseif n:match("^c%d+$") then
       -- einzelne Tiere eines Schwarms
@@ -1022,16 +1162,16 @@ function wild.pose(rig, o, t)
       local air = rig.style.air and 1 or 0
       local x, y, z = 0, 0, 0
       if air == 1 then
-        x, y, z = 0.022 * live * sin(t * 2.3 * slow + seed), 0.032 * live * sin(t * 3.1 * slow + seed * 2), 0.022 * live * cos(t * 2.0 * slow + seed)
-        p[n] = turn(4 * live * sin(t * 2.0 * slow + seed), 9 * live * sin(t * 1.3 * slow + seed), 6 * live * sin(t * 1.7 * slow + seed))
+        x, y, z = 0.022 * live * beat(5, t, seed), 0.024 * live * beat(5, t, seed * 2) + 0.012 * live * beat(10, t, seed), 0.022 * live * beat(5, t, seed * 3)
+        p[n] = turn(4 * live * beat(5, t, seed + 1), 8 * live * beat(5, t, seed * 2 + 2), 6 * live * beat(5, t, seed * 3 + 1))
       elseif rig.style.move == "scuttle" then
-        local g = live > 1.2 and 1 or 0.35
-        x, z = 0.012 * g * sin(t * 5 + seed), 0.012 * g * cos(t * 4.3 + seed)
-        p[n] = turn(0, 9 * g * sin(t * 2.2 + seed), 0)
+        local g = 0.35 * min(1, live) + 0.65 * clamp(live - 1)
+        x, z = 0.012 * g * beat(9, t, seed), 0.012 * g * beat(8, t, seed + 1.6)
+        p[n] = turn(0, 9 * g * beat(4, t, seed), 0)
         if o.step then p[n] = turn(0, 12 * sin(t * 9 + seed), 3 * sin(t * 13 + seed)) y = 0.012 * abs(sin(t * 11 + seed)) end
       else
         -- Würmer wiegen sich am Boden; der Kopfteil folgt mit eigenem Schwung
-        p[n] = turn((o.lean or 0) * 0.4 + (o.head or 0) * 0.35 + 4 * live * sin(t * 1.3 + seed), 0, 4 * live * sin(t * 1.0 + seed * 2))
+        p[n] = turn((o.lean or 0) * 0.4 + (o.head or 0) * 0.35 + 4 * live * beat(3, t, seed), 0, 4 * live * beat(2, t, seed * 2))
       end
       local d = o.dash or 0
       if d ~= 0 then
@@ -1041,7 +1181,7 @@ function wild.pose(rig, o, t)
         y = y + (air == 1 and (0.80 - q.at[2]) * 0.35 * max(0, d) or 0.05 * abs(d))
       end
       if o.spread then x, y, z = x + dx / r * 0.12 * o.spread, y + 0.05 * o.spread, z + dz / r * 0.12 * o.spread end
-      if o.drift and air == 1 then x, z = x + 0.07 * sin(t * 1.1 + seed), z + 0.07 * cos(t * 1.1 + seed) end
+      if o.drift and air == 1 then x, z = x + 0.07 * beat(2, t, seed), z + 0.07 * beat(2, t, seed + pi / 2) end
       if o.fall then
         y = y - (q.at[2] - 0.17) * o.fall
         p[n] = slerp(p[n] or ONE, turn(20 * sin(seed), 40 * cos(seed), 150), o.fall)
@@ -1054,9 +1194,10 @@ function wild.pose(rig, o, t)
     end
     if n:match("^c?%d*w[RL]$") then
       -- Flügelschlag: Achse steht quer zum Flügel
-      local a = (rig.style.flap or 20) * min(1.2, live) * sin(t * 2 * pi * (rig.style.slow and 1.7 or 4.6) + (n:match("%d") and seed or 0))
-      if not rig.style.air and not o.fly then a = a * (live > 1.2 and 1 or 0.15) end
-      if rig.style.move == "fly" and not o.fly then a = 5 * sin(t * 1.1) end
+      local a = (rig.style.flap or 20) * min(1.2, live) * beat(rig.style.slow and 20 or 55, t, n:match("%d") and seed or 0)
+      -- wer nicht in der Luft ist, hält die Flügel fast still und schlägt nur ab und zu sacht damit
+      if not rig.style.air then a = lerp(4 * min(1, live) * beat(5, t, seed), a, max(clamp(live - 1), clamp(o.fly or 0))) end
+      if rig.style.move == "fly" then a = lerp(min(1, live) * (9 * beat(5, t) + 3 * beat(2, t, 1)), a, clamp(o.fly or 0)) end
       if o.fall then a = lerp(a, rig.at.trunk and not rig.at.c1 and -78 or -30, o.fall) end
       p[n] = axis(-q.dir[3], 0, q.dir[1], a)
     end
@@ -1080,7 +1221,7 @@ function wild.pose(rig, o, t)
     p.whole = turn(0, 0, 172 * flipped)
     p.cy, p.y = h, -0.02 * flipped
   end
-  if rig.style.turning then p.trunk = turn(0, t * 26 * live) end
+  if rig.style.turning then p.trunk = turn(0, round(1, t) * spin) end
   return p
 end
 
@@ -1116,6 +1257,33 @@ function R.blend(rig, a, b, t)
   return R.mix(rig, a, b, t)
 end
 function R.kindOf(rig) return R[rig.kind] end
+function R.idle(rig, home, t, w) return R[rig.kind].idle(rig, home, t, w) end
+--- Wie lange eine Runde der Ruhebewegung dauert und mit wie vielen Stützstellen sie sich nachzeichnen lässt. Bei Schwärmen schwirren die Flügel,
+--- dafür wiederholt sich dort alles schon nach 2,4 Sekunden
+function R.loop(rig)
+  if not rig.round then
+    rig.round = { R.LOOP, 48 }
+    for _, p in ipairs(rig.parts) do if p.name:match("^c%d+w[RL]$") and rig.style.air then rig.round = { R.LOOP / 5, 66 } end end
+  end
+  return rig.round[1], rig.round[2]
+end
+--- Ändert Teil k in der Ruhe seine Größe? Nur Leiber, die sich beim Atmen heben
+function R.swells(rig, k) return rig.kind == "wild" and not rig.at.c1 or rig.kind == "quad" and k == rig.at.body end
+--- Teile, die in der Ruhe stehen bleiben: { [Nummer] = true }. Wer schwebt, nimmt seine Beine mit
+function R.roots(rig)
+  if not rig.roots then
+    local hover = rig.style.walk == "float"
+    if rig.kind == "man" and rig.at.wingR and rig.at.legR then
+      soles(rig)
+      hover = hover or rig.ground > 0.15
+    end
+    rig.roots = {}
+    for k, p in ipairs(rig.parts) do
+      if p.name == "bonds" or not hover and (p.name:match("^leg") or p.name:match("^shin") or p.name:match("^[fb][RL]2?$")) then rig.roots[k] = true end
+    end
+  end
+  return rig.roots
+end
 
 --- Haltung fertig machen: Flügel, Wirbel und Zusatzteile, die sich von selbst bewegen. t = Zeit in Sekunden, sign = { stars, bonds }: Zeichen für
 --- gelähmt und gefesselt, 0 bis 1
@@ -1128,10 +1296,11 @@ function R.finish(rig, o, t, sign)
     for k, q in ipairs(rig.parts) do
       local n = q.name
       if n == "wingR" or n == "wingL" then
-        local a = (4 + 26 * flying) * sin(t * 2 * pi * (0.35 + 2.6 * flying)) + (o.wings or 0)
+        -- in Ruhe ein gemächlicher Schlag, im Flug ein kräftiger. Beide Takte laufen immer weiter, überblendet wird der Ausschlag
+        local a = (1 - flying) * (10 * beat(5, t) + 3 * beat(2, t, 1)) + 30 * flying * sin(t * 2 * pi * 2.95) + (o.wings or 0)
         p[n] = axis(-q.dir[3], 0, q.dir[1], a)
-      elseif n == "whirl" then p[n] = turn(0, t * 55)
-      elseif n == "tail" and rig.kind == "man" then p[n] = qmul(turn(0, 10 * sin(t * 1.6)), o.tail or ONE)
+      elseif n == "whirl" then p[n] = turn(0, round(2, t))
+      elseif n == "tail" and rig.kind == "man" then p[n] = qmul(turn(0, 10 * beat(3, t)), o.tail or ONE)
       elseif n == "rune" then
         p.size = p.size or {}
         p.size[n] = max(0.01, o.spell or 1)
@@ -1141,16 +1310,21 @@ function R.finish(rig, o, t, sign)
         local wind = o.blow or 0
         local wave = min(1, abs(wind) / 8) -- wer stillsteht, dessen Umhang bewegt sich nicht
         local ux, uy, uz = qrot(w, 0, 1, 0)
-        p[n] = qmul(qmul(conj(w), qmul(slerp(ONE, between({ ux, uy, uz }, { 0, 1, 0 }), 0.8), w)), turn(wind + 1.5 * wave * sin(t * 1.3), 0, 1.2 * wave * sin(t * 0.9)))
-      elseif n:match("^serp") and not o[n] then p[n] = turn(5 * sin(t * 1.4 + k), 7 * sin(t * 1.0 + k * 2)) end
+        p[n] = qmul(qmul(conj(w), qmul(slerp(ONE, between({ ux, uy, uz }, { 0, 1, 0 }), 0.8), w)), turn(wind + 1.5 * wave * beat(3, t), 0, 1.2 * wave * beat(2, t)))
+      elseif n:match("^serp") and not o[n] then p[n] = turn(5 * beat(3, t, k), 7 * beat(2, t, k * 2)) end
     end
   end
   -- wer schwebt, steht nie ganz still
-  if rig.style.walk == "float" and (o.y or 0) > -0.05 then p.y = (o.y or 0) + 0.022 * sin(t * 1.5) end
+  if rig.style.walk == "float" and (o.y or 0) > -0.05 then p.y = (o.y or 0) + 0.028 * beat(3, t)
+  elseif rig.kind == "man" and rig.at.wingR and rig.at.legR and (o.y or 0) > -0.05 then
+    -- Geflügelte, deren Füße den Boden nicht berühren, heben sich mit jedem Schlag ein wenig
+    soles(rig)
+    if rig.ground > 0.15 then p.y = (o.y or 0) - 0.024 * (1 - (o.flying or 0)) * beat(5, t, 0.9) end
+  end
   p.size = p.size or {}
   local s = sign or {}
   p.size.stars, p.size.bonds = max(0.01, s.stars or 0), max(0.01, s.bonds or 0)
-  if rig.at.stars then p.stars = turn(0, t * 150) end
+  if rig.at.stars then p.stars = turn(0, round(5, t)) end
   return p
 end
 
@@ -1160,7 +1334,7 @@ function R.out(rig, list)
   if not a then return list end
   local t = turn(0, a)
   local back = conj(t)
-  for _, o in ipairs(list) do
+  for _, o in pairs(list) do
     o.q = qmul(qmul(t, o.q), back)
     o.x, o.y, o.z = qrot(t, o.x, o.y, o.z)
   end
@@ -1176,7 +1350,7 @@ end
 --- Den ganzen Körper auf dem Plättchen drehen (Grad)
 function R.spin(list, a)
   local t = turn(0, a)
-  for _, o in ipairs(list) do
+  for _, o in pairs(list) do
     o.q = qmul(t, o.q)
     o.x, o.y, o.z = qrot(t, o.x, o.y, o.z)
   end

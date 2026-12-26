@@ -12,11 +12,16 @@ end)()
 
 local STEP = 0.001             -- Teil k ist um k Tausendstel größer als die Figur: daran erkennt es der Würfel wieder
 local TINY = 0.01              -- Sterne und Kette warten auf ein Hundertstel geschrumpft auf ihren Einsatz
-local BUDGET = 0.0018          -- so viele Sekunden je Bild dürfen Bewegungen kosten, die nur schön aussehen ...
+local BUDGET = 0.0022          -- so viele Sekunden je Bild dürfen Bewegungen kosten, die nur schön aussehen ...
 local MOST = 0.006             -- ... und so viele die übrigen. Wer nicht drankommt, ist im nächsten Bild als Erster an der Reihe
+local CALM = 1 / 25            -- wer nur dasteht, bewegt sich höchstens fünfundzwanzigmal je Sekunde ...
+local MANY, COSTLY = 8, 1      -- ... und je Bild höchstens so viele Figuren, davon so viele, für die erst gerechnet werden muss
 local figs, asked = {}, {}     -- GUID -> bewegliche Figur; GUID -> Versuche, sie dazu zu machen
 local rigs = {}                -- Textform -> Skelett
+local loops, stored = {}, 0    -- Skelett -> Zustand -> gemerkte Stützstellen; wie viele Runden das sind
+local MEMORY = 30              -- mehr merkt sich der Würfel nicht, dann fängt er von vorn an
 local form, stiff = nil, false -- wie das Spiel drei Zahlen haben will; true = es lässt Teile gar nicht bewegen
+local box = nil                -- ein Vektor, der immer wieder benutzt wird, wenn das Spiel ihn sich nicht merkt
 local running = false
 
 --- Stoppuhr; das Spiel gibt nicht immer eine Zahl zurück
@@ -26,19 +31,15 @@ local function clock()
 end
 
 local function rigOf(text)
-  if not rigs[text] then
-    local rig = R.read(text)
-    -- was sich von selbst regt, auch wenn nichts los ist
-    for _, p in ipairs(rig.parts) do
-      if p.name == "tail" and rig.style.yaw or p.name:match("^wing") or p.name:match("^c%d+$") or p.name:match("^spin") or p.name:match("^ring") or p.name:match("^t%d") or p.name:match("^serp") or p.name == "whirl" or p.name == "flag" or p.name == "ball" or p.name == "saw" then rig.restless = true end
-    end
-    if rig.kind == "wild" and rig.at.head or rig.style.walk == "float" then rig.restless = true end
-    rigs[text] = rig
-  end
+  rigs[text] = rigs[text] or R.read(text)
   return rigs[text]
 end
 
 local function put(t, field, x, y, z)
+  if box then
+    box.x, box.y, box.z = x, y, z
+    return t.set(field, box)
+  end
   if form == 1 then return t.set(field, Vector(x, y, z)) elseif form == 2 then return t.set(field, { x, y, z }) end
   return t.set(field, { x = x, y = y, z = z })
 end
@@ -58,13 +59,25 @@ local function probe(t)
       local a, b, c = got(t, "localEulerAngles")
       return math.abs(x - 0.013) + math.abs(y - 0.007) + math.abs(z - 0.011) < 0.002 and math.abs(a - 10) + math.abs(b - 20) + math.abs(c - 30) < 1
     end)
+    if ok and good then
+      -- darf derselbe Vektor immer wieder benutzt werden? Sonst entstehen bei jeder Bewegung Hunderte, die das Spiel wieder wegräumen muss
+      pcall(function()
+        box = f == 1 and Vector(0, 0, 0) or f == 2 and { 0, 0, 0 } or { x = 0, y = 0, z = 0 }
+        put(t, "localPosition", 0.017, 0.005, 0.019)
+        put(t, "localEulerAngles", 12, 22, 32)
+        local x, y, z = got(t, "localPosition")
+        local a, b, c = got(t, "localEulerAngles")
+        if math.abs(x - 0.017) + math.abs(y - 0.005) + math.abs(z - 0.019) > 0.002 or math.abs(a - 12) + math.abs(b - 22) + math.abs(c - 32) > 1 then box = nil end
+      end)
+    end
     pcall(function()
       put(t, "localPosition", 0, 0, 0)
       put(t, "localEulerAngles", 0, 0, 0)
     end)
     if ok and good then return true end
+    box = nil
   end
-  form = nil
+  form, box = nil, nil
   return false
 end
 
@@ -80,24 +93,33 @@ end
 local function collect(o, want)
   local nodes, found, bodies, layer = {}, 0, {}, o.getChildren() or {}
   for _ = 1, 2 do
-    local loose, deeper = {}, {}
+    local all, loose, deeper, odd = {}, {}, {}, 0
     for _, go in ipairs(layer) do
-      local t, size = nil, nil
+      local t, x, y, z = nil, nil, nil, nil
       pcall(function()
         t = go.getComponent("Transform")
-        size = got(t, "localScale")
+        x, y, z = got(t, "localScale")
       end)
-      local n = size and numberOf(size)
-      if n and n <= want and not nodes[n] then nodes[n], bodies[n], found = t, go, found + 1 elseif t and size then loose[#loose + 1] = { t, go } end
+      -- was fest auf dem Boden steht, ist genau in Originalgröße da und zählt nicht mit
+      if x and math.abs(x - 1) + math.abs(y - 1) + math.abs(z - 1) > 0.0004 then
+        local part, n = { t, go }, numberOf(x)
+        all[#all + 1] = part
+        if math.abs(y - x) + math.abs(z - x) > 0.0006 then odd = odd + 1 end
+        if n and n <= want and not nodes[n] then nodes[n], bodies[n], found = t, go, found + 1 else loose[#loose + 1] = part end
+      end
       pcall(function() for _, g in ipairs(go.getChildren() or {}) do deeper[#deeper + 1] = g end end)
     end
     if found == want then break end
-    -- im gespeicherten Spiel war ein Teil gerade gestaucht: dann gilt die Reihenfolge
-    if found > 0 and #layer == want then
-      for n = 1, want do
-        local l = not nodes[n] and table.remove(loose, 1)
-        if l then nodes[n], bodies[n], found = l[1], l[2], found + 1 end
+    if found > 0 and #all == want then
+      -- im gespeicherten Spiel war die Figur gerade gestaucht: dann sagen die Maßstäbe nichts, es gilt die Reihenfolge. War es nur ein Teil,
+      -- füllt es die Lücke
+      if odd > 1 then for n = 1, want do nodes[n], bodies[n] = all[n][1], all[n][2] end else
+        for n = 1, want do
+          local l = not nodes[n] and table.remove(loose, 1)
+          if l then nodes[n], bodies[n] = l[1], l[2] end
+        end
       end
+      found = want
       break
     end
     if found > 0 or #deeper == 0 then break end
@@ -186,39 +208,175 @@ local function measureMirror(o)
   if not ok or not x or math.abs(x) < 0.03 or math.abs(z) < 0.03 then return end
   votes.x, votes.z = votes.x + (x > 0 and 1 or -1), votes.z + (z > 0 and 1 or -1)
   state.mirror = { x = votes.x >= 0 and 1 or -1, z = votes.z >= 0 and 1 or -1 }
+  for _, f in pairs(figs) do f.loop = nil end
 end
 local function mirror() return state.mirror or { x = -1, z = 1 } end
 
---- Haltung auf die Teile übertragen; gesetzt wird nur, was sich geändert hat
+--- Teil k hinstellen; gesetzt wird nur, was sich merklich geändert hat
+local function fix(f, k, x, y, z, a, b, c, s1, s2, s3)
+  local t, was = f.nodes[k], f.last[k]
+  if not t then return end
+  if not was then
+    was = { 9, 9, 9, 999, 999, 999, 0, 0, 0 }
+    f.last[k] = was
+  end
+  if math.abs(x - was[1]) + math.abs(y - was[2]) + math.abs(z - was[3]) > 0.0008 then
+    put(t, "localPosition", x, y, z)
+    was[1], was[2], was[3] = x, y, z
+  end
+  if math.abs(a - was[4]) + math.abs(b - was[5]) + math.abs(c - was[6]) > 0.08 then
+    put(t, "localEulerAngles", a, b, c)
+    was[4], was[5], was[6] = a, b, c
+  end
+  if math.abs(s1 - was[7]) + math.abs(s2 - was[8]) + math.abs(s3 - was[9]) > 0.0008 then
+    local s = 1 + k * STEP
+    put(t, "localScale", s1 * s, s2 * s, s3 * s)
+    was[7], was[8], was[9] = s1, s2, s3
+  end
+end
+
+--- Eine Haltung in Zahlen, wie das Spiel sie haben will: neun je Teil, nämlich Lage, Drehwinkel und Maßstab. t = Zeitpunkt der
+--- Eigenbewegungen, skip = Teile, auf die es nicht ankommt; dann stehen auch die Maßstäbe nur da, wo sie sich ändern
+local function numbers(f, st, t, skip)
+  local m, list = mirror(), {}
+  local out = R.out(f.rig, R.place(f.rig, R.finish(f.rig, st, t, f.sign), skip))
+  if f.spin then R.spin(out, f.spin * m.x * m.z) end
+  for k = 1, #f.rig.parts do
+    local n, q = 9 * k - 9, out[k]
+    if q then
+      list[n + 1], list[n + 2], list[n + 3] = q.x * m.x, q.y, q.z * m.z
+      list[n + 4], list[n + 5], list[n + 6] = R.euler(q.q, m.x, m.z)
+      if not skip or R.swells(f.rig, k) then list[n + 7], list[n + 8], list[n + 9] = q.s1, q.s2, q.s3 end
+    end
+  end
+  return list
+end
+
+--- Haltung auf die Teile übertragen
 local function apply(f, st)
   f.now = st
-  local m = mirror()
-  local out = R.out(f.rig, R.place(f.rig, R.finish(f.rig, st, Time.time + f.shift, f.sign)))
-  if f.spin then R.spin(out, f.spin * m.x * m.z) end
-  for k, q in ipairs(out) do
-    local t, was = f.nodes[k], f.last[k]
-    if t then
-      if not was then
-        was = { 9, 9, 9, 999, 999, 999, 0, 0, 0 }
-        f.last[k] = was
-      end
-      local x, y, z = q.x * m.x, q.y, q.z * m.z
-      local a, b, c = R.euler(q.q, m.x, m.z)
-      if math.abs(x - was[1]) + math.abs(y - was[2]) + math.abs(z - was[3]) > 0.0008 then
-        put(t, "localPosition", x, y, z)
-        was[1], was[2], was[3] = x, y, z
-      end
-      if math.abs(a - was[4]) + math.abs(b - was[5]) + math.abs(c - was[6]) > 0.08 then
-        put(t, "localEulerAngles", a, b, c)
-        was[4], was[5], was[6] = a, b, c
-      end
-      if math.abs(q.s1 - was[7]) + math.abs(q.s2 - was[8]) + math.abs(q.s3 - was[9]) > 0.0008 then
+  local l = numbers(f, st, Time.time + f.shift)
+  for k = 1, #f.rig.parts do
+    local n = 9 * k - 9
+    fix(f, k, l[n + 1], l[n + 2], l[n + 3], l[n + 4], l[n + 5], l[n + 6], l[n + 7], l[n + 8], l[n + 9])
+  end
+end
+
+-- ---------------------------------------------------------------- Ruhe
+
+--- Wie sich die Figur gerade regt, ausgerechnet
+local function breathe(f) apply(f, R.idle(f.rig, f.home, Time.time + f.shift, f.calm)) end
+
+--- Aus der Ruhe heraus etwas anderes beginnen: von der augenblicklichen Haltung aus, damit nichts springt
+local function waken(f)
+  if f.calm > 0 then f.now = R.idle(f.rig, f.home, Time.time + f.shift, f.calm) end
+  f.calm = 0
+end
+
+--- Die Runde der Ruhebewegung für das, was diese Figur gerade ist. Alle derselben Art teilen sie sich. { time = Dauer, count = Stützstellen,
+--- skip = Teile, die stehen bleiben, moving = die übrigen, [i] = Stützstelle, way = { [i] = Weg von dort zur nächsten } }
+local function loopOf(f)
+  local m, of = mirror(), loops[f.rig]
+  local id = f.mood .. "/" .. f.want.stars .. f.want.bonds .. "/" .. m.x .. m.z
+  if of and of[id] then return of[id] end
+  if stored >= MEMORY then
+    local n = 0
+    for _ in pairs(figs) do n = n + 1 end
+    if stored >= 2 * n then
+      loops, stored, of = {}, 0, nil
+      for _, g in pairs(figs) do g.loop = nil end
+    end
+  end
+  of = of or {}
+  loops[f.rig] = of
+  local l = { skip = {}, moving = {}, way = {} }
+  l.time, l.count = R.loop(f.rig)
+  for k in pairs(R.roots(f.rig)) do l.skip[k] = true end
+  if f.want.stars == 0 and f.rig.at.stars then l.skip[f.rig.at.stars] = true end
+  for k = 1, #f.rig.parts do if not l.skip[k] and f.nodes[k] then l.moving[#l.moving + 1] = k end end
+  of[id], stored = l, stored + 1
+  return l
+end
+local function keyAt(f, l, i)
+  if not l[i] then
+    local t = i * l.time / l.count
+    l[i] = numbers(f, R.idle(f.rig, f.home, t, 1), t, l.skip)
+  end
+  return l[i]
+end
+--- kürzester Weg zwischen zwei Winkeln
+local function near(d) return d > 180 and d - 360 or d < -180 and d + 360 or d end
+--- Weg von Stützstelle i zur nächsten. Steht ein Teil fast senkrecht, springen seine Drehwinkel, ohne dass es sich viel bewegt: dann gibt es
+--- dazwischen nichts zu vermitteln
+local function wayFrom(f, l, i)
+  if not l.way[i] then
+    local a, b, w = keyAt(f, l, i), keyAt(f, l, (i + 1) % l.count), {}
+    for _, k in ipairs(l.moving) do
+      local n = 9 * k - 9
+      for j = n + 1, n + 3 do w[j] = b[j] - a[j] end
+      for j = n + 4, n + 6 do w[j] = near(b[j] - a[j]) end
+      if math.abs(w[n + 4]) + math.abs(w[n + 5]) + math.abs(w[n + 6]) > 100 then w[n + 4], w[n + 5], w[n + 6] = 0, 0, 0 end
+      if a[n + 7] then for j = n + 7, n + 9 do w[j] = b[j] - a[j] end end
+    end
+    l.way[i] = w
+  end
+  return l.way[i]
+end
+
+--- Wer nur dasteht, regt sich ein wenig: zwischen zwei Stützstellen vermitteln und die Teile dorthin stellen. may = darf dafür gerechnet werden?
+--- Rückgabe: wurde gerechnet? nil = diesmal nicht drangekommen
+local function rest(f, now, may)
+  local calm, dt, far = f.calm, math.min(0.1, now - f.drawn), 1
+  if calm < 1 then
+    -- in gut einer Sekunde aus der Grundhaltung in die Bewegung hineinfinden
+    far = math.min(1, dt / 1.2 / (1 - calm))
+    calm = math.min(1, calm + dt / 1.2)
+  end
+  if f.spin then
+    if not may then return nil end
+    f.calm = calm
+    breathe(f)
+    return true
+  end
+  local l = f.loop
+  if not l then
+    l = loopOf(f)
+    f.loop = l
+  end
+  local at = (now + f.shift) % l.time / l.time * l.count
+  local i = math.floor(at) % l.count
+  local u, new = at - math.floor(at), not l.way[i]
+  if new and not may then return nil end
+  f.calm = calm
+  local w, a, nodes, last = wayFrom(f, l, i), l[i], f.nodes, f.last
+  for _, k in ipairs(l.moving) do
+    local n, was, t = 9 * k - 9, last[k], nodes[k]
+    local x, y, z = a[n + 1] + w[n + 1] * u, a[n + 2] + w[n + 2] * u, a[n + 3] + w[n + 3] * u
+    local p, q, r = a[n + 4] + w[n + 4] * u, a[n + 5] + w[n + 5] * u, a[n + 6] + w[n + 6] * u
+    if far < 1 then
+      local dp, dq, dr = near(p - was[4]), near(q - was[5]), near(r - was[6])
+      if math.abs(dp) + math.abs(dq) + math.abs(dr) < 70 then p, q, r = was[4] + dp * far, was[5] + dq * far, was[6] + dr * far end
+      x, y, z = was[1] + (x - was[1]) * far, was[2] + (y - was[2]) * far, was[3] + (z - was[3]) * far
+    end
+    if math.abs(x - was[1]) + math.abs(y - was[2]) + math.abs(z - was[3]) > 0.0008 then
+      put(t, "localPosition", x, y, z)
+      was[1], was[2], was[3] = x, y, z
+    end
+    if math.abs(p - was[4]) + math.abs(q - was[5]) + math.abs(r - was[6]) > 0.08 then
+      put(t, "localEulerAngles", p, q, r)
+      was[4], was[5], was[6] = p, q, r
+    end
+    if w[n + 7] then
+      local s1, s2, s3 = a[n + 7] + w[n + 7] * u, a[n + 8] + w[n + 8] * u, a[n + 9] + w[n + 9] * u
+      if far < 1 then s1, s2, s3 = was[7] + (s1 - was[7]) * far, was[8] + (s2 - was[8]) * far, was[9] + (s3 - was[9]) * far end
+      if math.abs(s1 - was[7]) + math.abs(s2 - was[8]) + math.abs(s3 - was[9]) > 0.0008 then
         local s = 1 + k * STEP
-        put(t, "localScale", q.s1 * s, q.s2 * s, q.s3 * s)
-        was[7], was[8], was[9] = q.s1, q.s2, q.s3
+        put(t, "localScale", s1 * s, s2 * s, s3 * s)
+        was[7], was[8], was[9] = s1, s2, s3
       end
     end
   end
+  return new
 end
 
 --- Einen ganzen Gegenstand körperlos machen, sodass er niemanden anstoßen kann. Rückgabe: false, wenn das Spiel das nicht zulässt
@@ -265,6 +423,13 @@ local function describe(o, found, want)
     t[#t + 1] = string.format("box %.2f %.2f %.2f, foot %.2f", b.size.x, b.size.y, b.size.z, b.center.y - b.size.y / 2 - p.y)
   end)
   state.facts.limbs = table.concat(t, "; "):sub(1, 700)
+  -- womit das Spiel die Teile malt: Bisher beachtet es nicht, dass Geister durchsichtig sein sollen
+  pcall(function()
+    local m, names = o.getChildren()[1].getMaterials()[1], {}
+    for name in pairs(m.getVars() or {}) do names[#names + 1] = tostring(name) end
+    table.sort(names)
+    state.facts.paint = (tostring(m.shader) .. ": " .. table.concat(names, " ")):sub(1, 1200)
+  end)
 end
 
 --- Das Spiel macht nicht mit: ab jetzt bewegen sich auch diese Figuren nur als Ganzes
@@ -310,7 +475,7 @@ function Limbs.attach(o, text)
   end
   f = { bodies = bodies, looks = 0, look = 0 }
   if not loosen(f, o) or not form and not probe(nodes[1]) then return Limbs.giveUp() end
-  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = {}, now = {}, mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * 20, drawn = 0 }
+  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = {}, now = {}, mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
   asked[guid], figs[guid] = nil, f
   describe(o, found, #rig.parts)
   measureMirror(o)
@@ -322,6 +487,7 @@ end
 
 --- Bewegung abspielen: keys = Folge von Haltungen, seconds = Dauer
 function Limbs.play(f, keys, seconds)
+  waken(f)
   loosen(f, f.o)
   keys[1] = { 0, f.now } -- von der augenblicklichen Haltung aus, damit nichts springt
   f.clip = { keys = keys, since = Time.time, time = seconds }
@@ -331,9 +497,11 @@ end
 --- Grundhaltung nach den Zuständen: "" = keiner
 function Limbs.mood(f, name, stars, bonds)
   if f.down then name, stars, bonds = "down", false, false end
-  f.want.stars, f.want.bonds = stars and 1 or 0, bonds and 1 or 0
+  stars, bonds = stars and 1 or 0, bonds and 1 or 0
+  if stars ~= f.want.stars or bonds ~= f.want.bonds then f.want.stars, f.want.bonds, f.loop = stars, bonds, nil end
   if f.mood == name then return end
-  f.mood = name
+  waken(f)
+  f.mood, f.loop = name, nil
   f.home = name == "" and {} or f.kind.stance(f.rig, name)
   if not f.clip and not f.walking then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.45) end
 end
@@ -352,12 +520,13 @@ end
 function Limbs.fall(f, ux, uz, seconds)
   local bx, bz = toFigure(f, ux, uz)
   local keys = f.kind.die(f.rig, f.home, bx, bz)
-  f.down, f.mood, f.home = true, "down", keys[#keys][2]
+  waken(f)
+  f.down, f.mood, f.home, f.loop = true, "down", keys[#keys][2], nil
   f.want.stars, f.want.bonds = 0, 0
   Limbs.play(f, keys, seconds)
 end
 function Limbs.rise(f, seconds)
-  f.down, f.mood, f.home = false, "", {}
+  f.down, f.mood, f.home, f.loop = false, "", {}, nil
   Limbs.play(f, { { 0 }, { 1, f.home } }, seconds)
 end
 function Limbs.cheer(f)
@@ -373,6 +542,7 @@ local PACE = { hop = 0.5, glide = 0.5, slither = 0.6, swarm = 0.5, fly = 0.5, he
 --- Laufen: way = zurückgelegte Felder, w = 0 bis 1, wie weit die Figur schon im Tritt ist
 function Limbs.stride(f, way, w)
   if not f.walking then
+    waken(f)
     f.walking, f.clip, f.before = true, nil, f.now
     loosen(f, f.o)
   end
@@ -390,6 +560,7 @@ function Limbs.carry(f, front)
   if f.down or f.walking then return end
   local p = f.o.getPosition()
   local yaw = f.o.getRotation().y - front
+  waken(f)
   f.clip = nil
   f.drag = { x = p.x, z = p.z, front = front, body = yaw + (f.spin or 0), way = 0, w = 0, speed = 0, still = false }
   Limbs.run()
@@ -461,10 +632,9 @@ local function playOn(f)
   -- inzwischen gilt eine andere Grundhaltung
   if last ~= f.home then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.4) end
 end
-local function stir(f) apply(f, f.now) end
 
 --- Ein Bild weiter. Rückgabe: gibt es noch etwas zu tun?
-local before = 0
+local before, turnOf, cost = 0, 0, { frames = 0, moved = 0, time = 0 }
 function Limbs.step()
   local now, acting, idle, any, due = Time.time, {}, {}, false, nil
   local dt = math.min(0.1, now - before)
@@ -477,8 +647,8 @@ function Limbs.step()
       if f.drag then try(pulled, f, dt) end
       if f.clip then acting[#acting + 1] = f
       elseif not f.walking and not f.drag then
-        if grows then try(stir, f)
-        elseif not f.down and (f.rig.restless or f.mood == "stun" or f.mood == "bound") then idle[#idle + 1] = f end
+        if grows then try(breathe, f)
+        elseif not f.down and (state.idle or f.mood == "stun" or f.mood == "bound") then idle[#idle + 1] = f end
       end
     end
   end
@@ -487,9 +657,45 @@ function Limbs.step()
     return false
   end
   if #acting > 0 then inTurn(acting, MOST, 2, playOn) end
-  -- Flügelschlag, Kreisen, Wanken
-  if #idle > 0 then inTurn(idle, BUDGET, 1, stir) end
+  -- wer nur dasteht: reihum, wer am Ende eines Bildes nicht mehr drankam, ist im nächsten der Erste
+  local n, since, done, paid = #idle, clock(), 0, 0
+  for i = 1, n do
+    local f = idle[(turnOf + i - 1) % n + 1]
+    if now - f.drawn >= CALM then
+      local new = nil
+      if state.idle then new = try(rest, f, now, paid < COSTLY)
+      elseif paid < COSTLY then
+        -- Ruhebewegung abgeschaltet: nur die Zeichen für gelähmt und gefesselt drehen sich
+        try(apply, f, f.home)
+        new = true
+      end
+      if new ~= nil then
+        f.drawn, done = now, done + 1
+        if new then paid = paid + 1 end
+      end
+      local t = clock()
+      if done >= MANY or since and t and t - since > BUDGET then
+        turnOf = (turnOf + i) % n
+        break
+      end
+    end
+  end
+  -- für die Fehlersuche im Spielstand: Was kostet die Ruhe?
+  cost.frames, cost.moved = cost.frames + 1, cost.moved + done
+  local t = since and clock()
+  if t then cost.time = cost.time + t - since end
+  if cost.frames >= 1800 then
+    state.facts.idle = string.format("%d figures, %.1f moved and %.2f ms per frame", n, cost.moved / cost.frames, cost.time / cost.frames * 1000)
+    cost = { frames = 0, moved = 0, time = 0 }
+  end
   return any
+end
+
+--- Schalter für die Ruhebewegung umgelegt: Wer sich eben noch regte, stellt sich wieder gerade hin
+function Limbs.calm()
+  for _, f in pairs(figs) do
+    if not state.idle and f.o ~= nil and not f.clip and not f.walking and not f.drag and not f.down then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.5) end
+  end
 end
 function Limbs.run()
   if running then return end
@@ -541,6 +747,9 @@ function Limbs.children(own, was, tint)
   return list
 end
 
+--- Was bei einer Figur fest auf dem Boden steht (Nest, Untergestell, Schlangenleib): ein Teil in Originalgröße, das sich nie bewegt
+function Limbs.ground(what, own) return childOf(0, what.mesh, { image = what.image, speck = own.speck, solid = own.solid }) end
+
 --- Adressen der Teile einer Vorlage: Liste für own.parts und Kollisionskörper der Teile; nil = die Vorlage ist unvollständig
 function Limbs.read(o, text)
   local want, parts, speck = #rigOf(text).parts, {}, nil
@@ -562,9 +771,9 @@ end
 
 -- ---------------------------------------------------------------- Vorführung
 
---- Alle Bewegungen einer Figur nacheinander, zum Ansehen und Ausprobieren. Rückgabe: Dauer in Sekunden
-function Limbs.show(f)
-  local t = 0
+--- Alle Bewegungen einer Figur nacheinander, zum Ansehen und Ausprobieren. pause = so lange steht sie vorher nur da. Rückgabe: Dauer in Sekunden
+function Limbs.show(f, pause)
+  local t = pause or 0
   local function at(seconds, fn)
     Wait.time(function() if Limbs.of(f.o) == f then try(fn) end end, t + 0.01)
     t = t + seconds

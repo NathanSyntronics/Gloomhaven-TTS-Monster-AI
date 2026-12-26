@@ -26,7 +26,7 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {} }
+  figures = true, paper = true, motion = true, limbs = true, idle = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {} }
 local F, P = {}, {} -- 3D-Figuren (figures.lua) und Bedienfeld (panel.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
 --- Solange ein zweiter Würfel daliegt, ruht dieser hier: sonst tauschen beide die Figuren um die Wette oder ziehen die Monster doppelt
@@ -2893,6 +2893,14 @@ function kiMotion()
   drawPanel()
 end
 
+--- Schalter: Figuren mit beweglichen Gliedern regen sich auch, wenn sie nur dastehen
+function kiCalm()
+  state.idle = not state.idle
+  try(F.calm)
+  say(tx(state.idle and "calm_now_on" or "calm_now_off"), GOLD)
+  drawPanel()
+end
+
 --- Schalter: nur Pappaufsteller ersetzen und die Miniaturen des Mods stehen lassen
 function kiPaper()
   state.paper = not state.paper
@@ -2990,7 +2998,7 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.ready = F.ready() or nil
   t.pins = F.pins()
@@ -3009,7 +3017,7 @@ end
 local function restore(t)
   state.group, state.auto, state.effects, state.random = t.group == true, t.auto ~= false, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
-  state.figures, state.paper, state.motion, state.limbs = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false
+  state.figures, state.paper, state.motion, state.limbs, state.idle = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false
   for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
@@ -3033,7 +3041,7 @@ end
 local function inherit(old)
   local ok, t = pcall(function() return JSON.decode(old.call("onSave")) end)
   if not ok or type(t) ~= "table" then return false end
-  for _, k in ipairs({ "group", "auto", "effects", "random", "figures", "paper", "motion", "limbs" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  for _, k in ipairs({ "group", "auto", "effects", "random", "figures", "paper", "motion", "limbs", "idle" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   -- eigene Figuren, die nur der alte kennt, von Hand gebaute und überarbeitete
   local theirs = ownIn(t)
@@ -3091,7 +3099,7 @@ function onLoad(saved)
     -- Vorführung: der Würfel steht mit ein paar Figuren auf einem leeren Tisch
     local told, tries = false, 0
     timers[3] = Wait.time(function()
-      local n = try(F.show, 14)
+      local n = try(F.show, 16)
       if n and not told then
         tries = tries + 1
         if n > 0 or tries > 8 then
