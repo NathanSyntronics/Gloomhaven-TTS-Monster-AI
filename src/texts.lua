@@ -17,7 +17,7 @@ L.en = {
     .. "1. Put it next to the board and lock it with L. Delete an older Monster AI cube first.\n"
     .. "2. After setting up a scenario press \"Show grid\" once and check what it recognises.\n"
     .. "3. After your turn click your own row in the initiative tracker as usual. If a monster group is next, it starts by itself.\n"
-    .. "4. Green button: go on to the next monster, or start a group by hand.\n"
+    .. "4. Green button: go on to the next monster, or start a group by hand. The same button is at the bottom of the mod's \"Enemy Interface\", so this cube can lie anywhere.\n"
     .. "5. The tick boxes below are the settings. \"Choose figures\" changes single 3D figures or brings the original back.\n"
     .. "6. A right-click on this cube also offers \"Straighten the figures\" for the case that something has been knocked over.",
   script_error = "{ai}: Script error, please report it: {text}",
@@ -53,8 +53,11 @@ L.en = {
   ask_el = "Is {el} available (strong or waning)?", yes_use = "Yes, consume it", no = "No",
 
   -- panel
+  b_start = "Start: {name}", b_none = "No monsters to move", b_ask = "Please answer the question", b_board = "Click a number on the map",
+  bar_menu = "Enemy Interface button", bar_on = "The green button is back in the \"Enemy Interface\" of the mod in a few seconds.",
+  bar_off = "The green button is gone from the \"Enemy Interface\" of the mod. A right-click on the cube brings it back.",
   p_answer = "Please answer below", p_next = "Next: {name}", p_finish = "Finish {kind}", p_monsters = "Next monsters",
-  t_next = "Let the next monster take its turn",
+  t_next = "Let the next monster take its turn. The same button is at the bottom of the mod's Enemy Interface",
   undo = "Undo", undo_n = "Undo ({n})",
   t_undo = "Takes back the last monster's turn: figure, conditions, hit points, elements and modifier deck. Press again to go back further, up to the start of the round",
   other = "Other hex", t_other = "If several hexes are equally good: use the next one instead",
@@ -264,7 +267,7 @@ L.de = {
     .. "1. Neben das Spielfeld legen und mit L fixieren. Einen älteren Monster-KI-Würfel vorher löschen.\n"
     .. "2. Nach dem Szenarioaufbau einmal \"Raster zeigen\" drücken und prüfen, was erkannt wird.\n"
     .. "3. Nach dem eigenen Zug wie gewohnt die eigene Zeile im Initiative-Tracker anklicken. Ist danach eine Monstergruppe dran, startet sie von allein.\n"
-    .. "4. Grüner Knopf: weiter zum nächsten Monster, oder eine Gruppe von Hand starten.\n"
+    .. "4. Grüner Knopf: weiter zum nächsten Monster, oder eine Gruppe von Hand starten. Derselbe Knopf steht unten im \"Enemy Interface\" des Mods, der Würfel darf also irgendwo liegen.\n"
     .. "5. Darunter stehen die Einstellungen zum Anhaken. Mit \"Figuren wählen\" lassen sich einzelne 3D-Figuren ändern oder die Originale zurückholen.\n"
     .. "6. Ein Rechtsklick auf den Würfel bietet auch \"Figuren geraderücken\" an, falls etwas umgefallen ist.",
   script_error = "{ai}: Fehler im Skript, bitte weitergeben: {text}",
@@ -296,8 +299,11 @@ L.de = {
   ask_create = "{kind}: Welches Element entsteht?",
   ask_el = "Ist {el} verfügbar (stark oder schwindend)?", yes_use = "Ja, wird verbraucht", no = "Nein",
 
+  b_start = "Los: {name}", b_none = "Kein Monster am Zug", b_ask = "Bitte die Frage beantworten", b_board = "Zahl auf dem Plan anklicken",
+  bar_menu = "Enemy-Interface-Knopf", bar_on = "Der grüne Knopf ist in ein paar Sekunden wieder im \"Enemy Interface\" des Mods.",
+  bar_off = "Der grüne Knopf ist aus dem \"Enemy Interface\" des Mods verschwunden. Ein Rechtsklick auf den Würfel holt ihn zurück.",
   p_answer = "Bitte unten antworten", p_next = "Weiter: {name}", p_finish = "{kind} abschließen", p_monsters = "Nächste Monster",
-  t_next = "Nächstes Monster ziehen lassen",
+  t_next = "Nächstes Monster ziehen lassen. Derselbe Knopf steht unten im Enemy Interface des Mods",
   undo = "Rückgängig", undo_n = "Rückgängig ({n})",
   t_undo = "Nimmt den Zug des letzten Monsters zurück: Figur, Zustände, Trefferpunkte, Elemente und Modifikatordeck. Noch einmal drücken geht weiter zurück, bis zum Beginn der Runde",
   other = "Anderes Feld", t_other = "Bei mehreren gleichwertigen Feldern stattdessen das nächste nehmen",

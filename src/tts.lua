@@ -32,8 +32,8 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {} }
-local F, P = {}, {} -- 3D-Figuren (figures.lua) und Bedienfeld (panel.lua)
+  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {} }
+local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
 --- Solange ein zweiter Würfel daliegt, ruht dieser hier: sonst tauschen beide die Figuren um die Wette oder ziehen die Monster doppelt
 local function resting() return rival ~= nil and getObjectFromGUID(rival) ~= nil end
@@ -1110,6 +1110,7 @@ local auto = { tried = {}, status = "", rows = "" } -- Automatik: wer laut Track
 local ANSWERS = 30 -- so viele Antwortknöpfe gibt es höchstens
 
 --@include panel.lua
+--@include modbar.lua
 
 --- Monstergruppen, wie sie gerade ausliegen; im Tracker schon rot markierte gelten als erledigt
 local function readGroups()
@@ -3081,6 +3082,7 @@ local function tick()
   try(autoStep)
   try(F.signs)
   try(F.step)
+  try(B.tick)
   if state.unused and not resting() and #getObjectsWithTag("Character") + #getObjectsWithTag("Enemy") > 0 then state.unused = false end
 end
 
@@ -3138,7 +3140,7 @@ local function nameCube()
   -- das Wichtigste auch per Rechtsklick, falls das Fenster einmal nicht erscheint
   pcall(function()
     self.clearContextMenu()
-    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "language", "kiLanguage" } }) do
+    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "bar_menu", "kiBar" }, { "language", "kiLanguage" } }) do
       local name = m[2]
       self.addContextMenuItem(tx(m[1]), function() _G[name]() end)
     end
@@ -3311,11 +3313,12 @@ local timers = {}
 function onDestroy()
   for _, t in ipairs(timers) do Wait.stop(t) end
   try(F.freeze)
+  try(B.stop)
 end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.ready = F.ready() or nil
   t.pins = F.pins()
@@ -3334,7 +3337,7 @@ end
 local function restore(t)
   state.group, state.auto, state.effects, state.random = t.group == true, t.auto ~= false, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
-  state.figures, state.paper, state.motion, state.limbs, state.idle = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false
+  state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
   for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
@@ -3358,7 +3361,7 @@ end
 local function inherit(old)
   local ok, t = pcall(function() return JSON.decode(old.call("onSave")) end)
   if not ok or type(t) ~= "table" then return false end
-  for _, k in ipairs({ "group", "auto", "effects", "random", "figures", "paper", "motion", "limbs", "idle" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  for _, k in ipairs({ "group", "auto", "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   -- eigene Figuren, die nur der alte kennt, von Hand gebaute und überarbeitete
   local theirs = ownIn(t)

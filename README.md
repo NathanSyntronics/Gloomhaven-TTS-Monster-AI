@@ -1,10 +1,10 @@
 # Monster AI for Gloomhaven Enhanced and Frosthaven Enhanced
 
-An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=2891465199) and [Frosthaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=3307604810) on Tabletop Simulator. You play the characters, the cube plays the monsters: it works out the focus of each monster, moves the figure by the rules, names the targets and sets the conditions. The mods themselves stay unchanged, and the same cube works in both.
+An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=2891465199) and [Frosthaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=3307604810) on Tabletop Simulator. You play the characters, the cube plays the monsters: it works out the focus of each monster, moves the figure by the rules, names the targets and sets the conditions. The mods themselves stay unchanged, and the same cube works in both. It adds one button to their running interface, nothing of that is saved.
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 1.8. Versions up to 1.5 have been in use with Gloomhaven Enhanced. The changes since then, among them everything for Frosthaven Enhanced, have so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 1.9. Versions up to 1.5 have been in use with Gloomhaven Enhanced. The changes since then, among them everything for Frosthaven Enhanced, have so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -14,6 +14,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
 - In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act.
+- Its green button is also at the bottom of the mod's own "Enemy Interface". So the cube can lie anywhere at the edge of the table.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
 - It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
 - It replaces cardboard standees with the animated figures that come with Tabletop Simulator, if you want that.
@@ -39,7 +40,7 @@ Only the host needs the file.
 
    [Monster-AI.png](Monster-AI.png) is optional. In the same folder, it becomes the picture of the cube in the menu.
 3. Load Gloomhaven Enhanced or Frosthaven Enhanced, then choose Monster-AI under Objects > Saved Objects.
-4. Put the cube next to the board and lock it with <kbd>L</kbd>.
+4. Put the cube next to the board, or anywhere at the edge of the table, and lock it with <kbd>L</kbd>.
 
 **Update:** Put the new cube beside the old one. It takes over the settings and starts as soon as you delete the old cube.
 
@@ -47,8 +48,8 @@ Only the host needs the file.
 
 1. Set up a scenario as usual. Press **Show grid** once and check in the chat and on the board what the cube recognises.
 2. Play the round with the initiative tracker of the mod. After your turn, click your own row in the tracker as usual.
-3. If a monster group is next, it starts by itself. After each monster the cube waits, so that you can draw modifier cards and deal damage. The big green button continues with the next monster.
-4. If the rules leave several equally good options, the cube asks you.
+3. If a monster group is next, it starts by itself. After each monster the cube waits, so that you can draw modifier cards and deal damage. The big green button continues with the next monster. You find it on the cube and in the "Enemy Interface" of the mod (menu at the top right). There it appears about ten seconds after the mod has loaded its pictures.
+4. If the rules leave several equally good options, the cube asks you. Hexes and figures get a number on the map to click, other questions open a small window beside the Enemy Interface.
 
 | Button | What it does |
 | --- | --- |
@@ -60,7 +61,7 @@ Only the host needs the file.
 | Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own |
 | Language | Switches between English and German |
 
-You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
+You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, and "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
 
 ## Settings
 
@@ -77,6 +78,7 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Versions
 
+- **1.9** (27 December 2026): The green button is also in the "Enemy Interface" of both mods, and questions that cannot be answered on the map open a small window there. The cube can lie out of the way.
 - **1.8** (27 December 2026): Works in Frosthaven Enhanced, too: map tiles, terrain, doors, ability cards, elements, new conditions and allied monsters. Checked with a saved game of Gloomhaven Enhanced 1.3.13. Figures with moving limbs can hang in the air if the monster flies.
 - **1.7** (27 December 2026): The same cube again with a new number, for the second half of that set of figures (bosses and summons).
 - **1.6** (27 December 2026): The same cube as 1.5 with a new number. It goes with a new set of figures for our own table, which is not part of this repository.
@@ -110,6 +112,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `src/texts.lua` holds all texts. Its first lines explain how to add a language.
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
+- `src/modbar.lua` puts the button into the interface of the mod.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.

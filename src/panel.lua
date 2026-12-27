@@ -60,7 +60,7 @@ local function drawFields()
 end
 
 local function drawBig()
-  local label, color, kind = nil, "go", nil
+  local label, color, kind, start = nil, "go", nil, nil -- start: So steht es auf dem Knopf in der Oberfläche des Mods
   if prompt then
     label, color = tx("p_answer"), "ask"
   elseif busy then
@@ -71,7 +71,9 @@ local function drawBig()
   else
     local g = nextGroup()
     label, kind = g and string.format("%02d", g.ini) .. " " .. g.kind or tx("p_monsters"), g and g.kind
+    start = g and tx("b_start", { name = label }) or tx("b_none")
   end
+  B.draw(start or busy and not prompt and "..." or label, start and not kind and "busy" or color)
   put("main_t", label)
   set("main_c", "color", BUTTON_COLOR[color])
   if icon("main_i", kind) then set("badge", "image", shown["main_i/image"]) end
