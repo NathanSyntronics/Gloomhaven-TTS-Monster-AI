@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 1.9. Versions up to 1.5 have been in use with Gloomhaven Enhanced. The changes since then, among them everything for Frosthaven Enhanced, have so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.0. Versions up to 1.9 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new in 2.0 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -13,6 +13,8 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - It starts by itself as soon as a monster group is next in the initiative tracker of the mod.
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
+- It springs the traps and hazardous terrain that a monster walks into: damage and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back.
+- It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
 - In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act.
 - Its green button is also at the bottom of the mod's own "Enemy Interface". So the cube can lie anywhere at the edge of the table.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
@@ -21,10 +23,13 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 
 ## What you still do yourselves
 
-- Draw the modifier cards and deal the damage of attacks, traps and hazardous terrain.
+- Draw the modifier cards and deal the damage of attacks.
+- Everything a character does in answer to an attack: shield, retaliate, armour and the like.
+- Apply traps on which the mod shows no effect. The cube waits for the green button before the monster goes on.
 - Move figures that are pushed or pulled, and place traps, obstacles and summoned monsters. The cube marks the right hexes.
 - Remove killed monsters.
 - Apply the special rules of the scenario. The cube does not know them.
+- Move a monster that a card lets you control. The cube tells you when it is that monster's turn and waits.
 - Carry out some special actions of bosses. The cube tells you which ones. If they come in the middle of a turn, it waits for the green button and then goes on.
 - In Frosthaven: shuffle Bless and Curse for allied monsters into the right deck.
 
@@ -63,6 +68,16 @@ Only the host needs the file.
 
 You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, and "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
 
+## Cards that lie on the table
+
+Some cards of the characters change what a monster does in its own turn. The cube looks for them:
+
+- **Cards in the active area.** They count while they lie face up on one of the spaces for active abilities of the player mat. A card in the play area does not count.
+- **Cards with a marker on a monster.** They need the class marker of the character on the monster, and the card face up on the player mat. If several cards could have put the marker there, the cube asks once for each monster.
+- **Items** that change focus, conditions, push or pull count while they lie face up on the player mat.
+
+If both halves of a card could stay on the table, the cube asks once per round which one is in play. If a marker only makes sense together with such a card and none lies open, the chat tells you.
+
 ## Settings
 
 | Setting | At the start | Meaning |
@@ -78,6 +93,7 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Versions
 
+- **2.0** (27 December 2026): Traps and hazardous terrain take effect as soon as a monster enters them, before its attack. The cube deals their damage, sets their conditions and takes sprung traps off the board. Cards and items of the characters that change a monster's turn are taken into account. Long values in the header of the mod, such as "3+X", stay on one line. Support for new bases under the animated twins of the mod's miniatures, whose files are not part of this repository.
 - **1.9** (27 December 2026): The green button is also in the "Enemy Interface" of both mods, and questions that cannot be answered on the map open a small window there. The cube can lie out of the way.
 - **1.8** (27 December 2026): Works in Frosthaven Enhanced, too: map tiles, terrain, doors, ability cards, elements, new conditions and allied monsters. Checked with a saved game of Gloomhaven Enhanced 1.3.13. Figures with moving limbs can hang in the air if the monster flies.
 - **1.7** (27 December 2026): The same cube again with a new number, for the second half of that set of figures (bosses and summons).
@@ -94,11 +110,12 @@ You can also click a group under "Monsters this round" to let it take its turn n
 - The cube knows the monsters of Gloomhaven (first edition), Forgotten Circles and Frosthaven, but not those of Jaws of the Lion.
 - It was built with Gloomhaven Enhanced 1.3.6, Frosthaven Enhanced 2.5.3 and Tabletop Simulator 2.0, and tried out with a saved game of Gloomhaven Enhanced 1.3.13. Later versions of the mods may change things it relies on.
 - Animated figures: only monsters that also live in Gloomhaven are exchanged in Frosthaven Enhanced. All others keep their standees.
+- The list of cards and items that change a monster's turn was put together from the data of Gloomhaven Secretariat. It may have gaps, above all for Frosthaven.
 - Pieces that it does not know are reported in the chat and ignored.
 
 ## Spoilers
 
-This page contains none. The source code and Monster-AI.json do: they name monsters, bosses, summons and locked classes of both games.
+This page contains none. The source code and Monster-AI.json do: they name monsters, bosses, summons, locked classes and their cards, and items of both games.
 
 ## Building it yourself
 
@@ -113,6 +130,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
 - `src/modbar.lua` puts the button into the interface of the mod.
+- `src/traps.lua` springs traps, `src/laid.lua` knows the cards and items of the characters.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.

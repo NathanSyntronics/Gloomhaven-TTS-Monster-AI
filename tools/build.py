@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import panel_xml
 
-VERSION = '1.9'
+VERSION = '2.0'
 
 HEAD = '''-- ============================================================================
 -- MONSTER AI for "Gloomhaven Enhanced" and "Frosthaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
@@ -23,7 +23,7 @@ HEAD = '''-- ===================================================================
 -- An extra object: put it on the table, the mod itself stays unchanged.
 -- Determines focus, path, destination and targets by the rules of Gloomhaven
 -- (first edition and FAQ) and Frosthaven, moves the figures and sets conditions. Modifier
--- cards and damage stay with the players. English and German, see "TEXTS".
+-- cards and the damage of attacks stay with the players. English and German, see "TEXTS".
 --
 -- Free software under the GNU Affero General Public License, version 3 or later
 -- (SPDX: AGPL-3.0-or-later), without any warranty. Whoever passes this script on, changed
@@ -62,7 +62,7 @@ def read(name):
 def script():
     """All modules in one file. The larger ones get a function of their own: Lua allows only 200 local names per function."""
     table = read('tts.lua')
-    for name in ('frost.lua', 'panel.lua', 'modbar.lua', 'summons.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
+    for name in ('frost.lua', 'panel.lua', 'modbar.lua', 'summons.lua', 'laid.lua', 'traps.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
         mark = '--@include ' + name
         assert table.count(mark) == 1, mark
         table = table.replace(mark, 'do local module = function()\n' + read(name) + 'end module() end')

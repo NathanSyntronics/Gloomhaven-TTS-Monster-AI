@@ -234,7 +234,7 @@ local function sculpted(o, notes)
   return yes
 end
 
---- Kennt der Würfel die Miniatur, mit der diese Figur vom Mod kam, in Einzelteilen? Rückgabe: Eintrag und Maßstab
+--- Kennt der Würfel die Miniatur, mit der diese Figur vom Mod kam, in Einzelteilen? Rückgabe: Eintrag, Maßstab und das Plättchen, das er für sie hat
 local function piecesOf(o, notes)
   local guid = o.getGUID()
   local m = minis[guid]
@@ -245,7 +245,7 @@ local function piecesOf(o, notes)
     m = { o, type(url) == "string" and url:match("/ugc/(%d+)/") or false, scale or 1 }
     minis[guid] = m
   end
-  return m[2] and state.own[PIECES .. m[2]] or nil, m[3]
+  return m[2] and state.own[PIECES .. m[2]] or nil, m[3], m[2] and state.own[GROUND .. PIECES .. m[2]] or nil
 end
 
 --- Das Aussehen, das eine Figur auf dem Tisch haben soll; nil = das Original
@@ -254,10 +254,10 @@ local function wanted(o, kind, notes)
   local look = chosen(kind)
   if look.model and not (state.paper and not look.anyway and sculpted(o, notes)) then return look end
   -- Die Miniatur des Mods bleibt. Kennt der Würfel sie in Einzelteilen, nimmt ein Zwilling ihren Platz ein, der genauso aussieht, sich aber
-  -- bewegen kann. In ihren Dateien schauen diese Miniaturen nach -z
-  local own, scale = piecesOf(o, notes)
+  -- bewegen kann und auf einem schöneren Plättchen steht. In ihren Dateien schauen diese Miniaturen nach -z
+  local own, scale, plate = piecesOf(o, notes)
   if look.still or not own or not state.motion or not state.limbs or Limbs.stiff() then return nil end
-  return { model = "own", twin = own, body = "own" .. own.id, color = "plain", size = 100, turn = state.mirror and state.mirror.z < 0 and 0 or 180, scale = scale }
+  return { model = "own", twin = own, plate = plate, body = "own" .. own.id .. (plate and "+" .. plate.id or ""), color = "plain", size = 100, turn = state.mirror and state.mirror.z < 0 and 0 or 180, scale = scale }
 end
 
 -- ---------------------------------------------------------------- Aufbau einer Figur untersuchen
@@ -716,14 +716,20 @@ local function bodyOf(own, name)
     CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = parts }
 end
 
---- Körper eines Zwillings: alles vom Original, nur besteht das Netz aus Einzelteilen
-local function twinOf(own, was, tint)
+--- Körper eines Zwillings: alles vom Original, nur besteht das Netz aus Einzelteilen. plate = statt der grauen Scheibe des Mods steht er auf diesem
+--- Plättchen; Felsen oder Kristalle, die bei der Miniatur auf dem Boden liegen, kommen als eigenes Teil dazu
+local function twinOf(own, was, tint, plate)
   local body = {}
   for k, v in pairs(was) do body[k] = v end
   body.CustomMesh = {}
   for k, v in pairs(was.CustomMesh or {}) do body.CustomMesh[k] = v end
   body.CustomMesh.MeshURL = own.mesh
   body.ChildObjects = Limbs.children(own, was.CustomMesh or {}, tint)
+  if plate then
+    body.CustomMesh.MeshURL, body.CustomMesh.DiffuseURL, body.CustomMesh.NormalURL = plate.mesh, plate.image, ""
+    body.CustomMesh.CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }
+    for _, mesh in ipairs(plate.parts or {}) do table.insert(body.ChildObjects, Limbs.relic(mesh, own, was.CustomMesh or {}, tint)) end
+  end
   return body
 end
 
@@ -737,15 +743,15 @@ local function exchange(o, kind, look)
   end
   local guid, p, notes = o.getGUID(), o.getPosition(), notesOf(o)
   local old, floor = o.getData(), bottom(o)
-  -- zwischen einem Original und seinem Zwilling ändern sich weder Lage noch Anzeige
-  local yaw, same = o.getRotation().y, look and look.twin and not notes or not look and notes and notes.twin
+  -- zwischen einem Original und seinem Zwilling (oder dessen neuer Fassung) ändern sich weder Lage noch Anzeige
+  local yaw, same = o.getRotation().y, look and look.twin and (not notes or notes.twin) or not look and notes and notes.twin
   local ok, saved = pcall(function() return o.call("onSave") end)
   if ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
 
   -- neuer Körper. renew = die Figur war schon eine aus dem Paket und bekommt nur ihre neue Fassung
   local new, s, y, renew = {}, 1, p.y, false
   if look then
-    if look.twin then new = twinOf(look.twin, notes and notes.rest or old, old.ColorDiffuse)
+    if look.twin then new = twinOf(look.twin, notes and notes.rest or old, notes and notes.tint or old.ColorDiffuse, look.plate)
     elseif look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end renew = notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
     else new.Name = "rpg_" .. look.model end
     s = scaleOf(look, fit)
@@ -771,7 +777,14 @@ local function exchange(o, kind, look)
     notes = { rest = {}, scale = old.Transform.scaleX, angle = o.getRotation().y, gm = old.GMNotes }
     for k, v in pairs(old) do if not OWN[k] and k ~= "Transform" and k ~= "GMNotes" then notes.rest[k] = v end end
   end
-  if look then notes.model, notes.mode, notes.twin = look.body, false, look.twin and true or nil end
+  if look then
+    notes.model, notes.mode, notes.twin = look.body, false, look.twin and true or nil
+    -- das Plättchen eines Helden zeigt seine eigenen Farben. Der Grauton des Mods gehört zur Miniatur und wartet in den Notizen
+    if look.plate then notes.tint, new.ColorDiffuse = notes.tint or old.ColorDiffuse, { r = 1, g = 1, b = 1 }
+    elseif notes.tint then new.ColorDiffuse, notes.tint = notes.tint, nil end
+  elseif notes.tint then
+    new.ColorDiffuse = notes.tint
+  end
   new.GMNotes = look and MARKER .. JSON.encode(notes) or notes.gm or ""
 
   -- Anzeige des Mods an die neue Größe anpassen

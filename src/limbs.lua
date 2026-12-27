@@ -755,6 +755,8 @@ end
 
 --- Was bei einer Figur fest auf dem Boden steht (Nest, Untergestell, Schlangenleib): ein Teil in Originalgröße, das sich nie bewegt
 function Limbs.ground(what, own) return childOf(0, what.mesh, { image = what.image, speck = own.speck, solid = own.solid }) end
+--- Dasselbe bei einer Miniatur des Mods, mit ihrem Bild und ihrer Farbe
+function Limbs.relic(mesh, own, was, tint) return childOf(0, mesh, own, was, tint) end
 
 --- Adressen der Teile einer Vorlage: Liste für own.parts und Kollisionskörper der Teile; nil = die Vorlage ist unvollständig
 function Limbs.read(o, text)

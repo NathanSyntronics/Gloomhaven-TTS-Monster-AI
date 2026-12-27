@@ -744,12 +744,31 @@ R.man = man
 local quad = {}
 local LEGS = { "fR", "fL", "bR", "bL" }
 
+--- Wer mit einem erhobenen Huf dasteht (style.stands), setzt ihn auf, sobald sich etwas tut: Winkel, um die beide Teile dieses Beins von dem Bein
+--- der anderen Seite abweichen
+local function raised(rig, name)
+  rig.raised = rig.raised or {}
+  if rig.raised[name] == nil then
+    local other, a = name:sub(1, 1) .. (name:sub(2, 2) == "R" and "L" or "R"), {}
+    for i, n in ipairs({ name, other, name .. "2", other .. "2" }) do
+      local p = rig.parts[rig.at[n] or 0]
+      if p then a[i] = math.deg(math.atan2(p.dir[3], -p.dir[2])) end
+    end
+    rig.raised[name] = a[1] and a[2] and a[3] and a[4] and a[1] - a[2] > 20 and { a[2] - a[1], a[4] - a[3] } or false
+  end
+  return rig.raised[name]
+end
+
 --- Bein drehen: up = oberer Teil nach vorn (Grad), bend = unterer Teil zusätzlich nach hinten
 local function limb(rig, pose, name, up, bend, out)
-  local s = name:sub(2, 2) == "R" and 1 or -1
+  local s, low = name:sub(2, 2) == "R" and 1 or -1, bend - up
+  local lift = rig.style.stands and raised(rig, name)
+  if lift then up, low = up + lift[1], low - lift[2] end
   pose[name] = turn(-up, 0, (out or 0) * s)
-  pose[name .. "2"] = turn(-up + bend, 0, (out or 0) * s * 0.5)
+  pose[name .. "2"] = turn(low, 0, (out or 0) * s * 0.5)
 end
+--- Steht das Tier auf den Hinterbeinen? Ein schweres Pferd bäumt sich nur zum Schlag auf
+local function reared(rig) return rig.style.attack == "rear" and not rig.style.stands end
 local function quadSoles(rig)
   if rig.soles then return end
   local l = {}
@@ -766,7 +785,7 @@ function quad.stance(rig, name)
   quadSoles(rig)
   local p = {}
   local body = rig.parts[rig.at.body or 1]
-  local rear, maw = rig.style.attack == "rear", rig.style.attack == "maw"
+  local rear, maw, stands = reared(rig), rig.style.attack == "maw", rig.style.stands
   if name == "stun" then
     p.body = turn(4, 0, 6)
     p.neck, p.head = turn(16, 0, 8), turn(14, 10, 16)
@@ -781,7 +800,11 @@ function quad.stance(rig, name)
     p.neck, p.head = turn(26, 10), turn(16, 22)
     -- ein Maul ist entwaffnet, wenn es zu ist
     if maw then p.body, p.head = turn(10), turn(33) end
-    if not rear then
+    if stands then
+      p.body = turn(2)
+      for _, n in ipairs(LEGS) do limb(rig, p, n, -2, 0) end
+      settle(rig, p)
+    elseif not rear then
       limb(rig, p, "fR", 4, 12, 3) limb(rig, p, "fL", 0, 10, 3) limb(rig, p, "bR", 22, 40, 4) limb(rig, p, "bL", 20, 38, 4)
       settle(rig, p)
     end
@@ -866,8 +889,8 @@ end
 function quad.walk(rig, home, phase)
   quadSoles(rig)
   local p, st = {}, rig.style.walk
-  local amp = st == "heavy" and 20 or 27
-  if rig.style.attack == "rear" then
+  local amp = (st == "heavy" or rig.style.stands) and 20 or 27
+  if reared(rig) then
     -- steht auf den Hinterbeinen: springt in Sätzen
     local s = sin(phase * 2 * pi)
     p.body = turn(12 + 9 * s)
@@ -883,6 +906,7 @@ function quad.walk(rig, home, phase)
     p.body = turn(3.5 * sin(phase * 4 * pi), 0, 2.5 * sin(phase * 2 * pi))
     settle(rig, p)
     p.y = p.y + 0.035 * abs(sin(phase * 2 * pi))
+    if rig.at.rider then p.rider = turn(-3.5 * sin(phase * 4 * pi + 0.5), 0, -2 * sin(phase * 2 * pi)) end
     p.neck = qmul(turn(-4 * sin(phase * 4 * pi + 0.6)), home.neck or ONE)
     p.head = qmul(turn(4 * sin(phase * 4 * pi)), home.head or ONE)
   end
@@ -939,8 +963,22 @@ function quad.attack(rig, home, ranged)
     limb(rig, b, "fR", 14, 30) limb(rig, b, "fL", 30, 26)
     limb(rig, b, "bR", -22, 0) limb(rig, b, "bL", -22, 0)
     a.z, b.z = -0.05, 0.14
+    if rig.style.stands then
+      -- steht sonst auf allen vieren: steigt hoch auf die Hinterbeine und kommt mit dem Schlag wieder herunter
+      a.body, a.neck, a.head = turn(-34), turn(-4), turn(20)
+      limb(rig, a, "fR", 42, 70) limb(rig, a, "fL", 60, 84)
+      limb(rig, a, "bR", -36, -6) limb(rig, a, "bL", -28, 8)
+      settle(rig, a) a.z = -0.10
+      b.body, b.neck, b.head = turn(9), turn(18), turn(8)
+      limb(rig, b, "fR", 30, 22) limb(rig, b, "fL", 16, 8)
+      limb(rig, b, "bR", -14, 4) limb(rig, b, "bL", -4, 12)
+      settle(rig, b) b.z = 0.16
+    end
     c = b
-    if rig.at.rider and rig.style.mace then
+    if rig.at.rider and rig.style.mace and rig.style.stands then
+      a.rider, a.armR, a.foreR, a.toolR = turn(16, 12), turn(-16, 8), turn(-10), turn(-14)
+      b.rider, b.armR, b.foreR, b.toolR = turn(15, -18), turn(50, -10), turn(22), turn(22)
+    elseif rig.at.rider and rig.style.mace then
       -- ausholen und von oben zuschlagen
       a.rider, a.armR, a.foreR, a.toolR = turn(-9, 12), turn(-20, 8), turn(-12), turn(-16)
       b.rider, b.armR, b.foreR, b.toolR = turn(14, -16), turn(46, -10), turn(20), turn(20)
@@ -971,7 +1009,7 @@ function quad.hit(rig, home, bx, bz)
   local a, b = {}, {}
   local function push(deg) return axis(bz, 0, -bx, deg) end
   a.body, a.neck, a.head = push(10), qmul(push(18), home.neck or ONE), qmul(push(16), home.head or ONE)
-  if rig.style.attack ~= "rear" then
+  if not reared(rig) then
     limb(rig, a, "fR", 16, 18, 4) limb(rig, a, "fL", 12, 16, 4) limb(rig, a, "bR", 14, 30, 4) limb(rig, a, "bL", 10, 26, 4)
     settle(rig, a)
   end
@@ -985,7 +1023,7 @@ function quad.die(rig, home, bx, bz)
   local down, hit = quad.stance(rig, "down"), quad.hit(rig, home, bx, bz)
   local a = {}
   a.body, a.neck, a.head = turn(6, 0, 10), turn(20, 0, 8), turn(14, 0, 10)
-  if rig.style.attack ~= "rear" then
+  if not reared(rig) then
     limb(rig, a, "fR", 24, 62) limb(rig, a, "fL", 18, 56) limb(rig, a, "bR", 26, 52) limb(rig, a, "bL", 22, 48)
     settle(rig, a)
   end

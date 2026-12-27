@@ -183,6 +183,26 @@ function B.stop()
   resize(function(id, k) return uiText(ui, id, k) end, set, -ROOM)
 end
 
+-- ---------------------------------------------------------------- Werte über den Figuren
+
+--- Ein Wert wie "3+X" ist breiter als der Platz, den der Mod dafür vorsieht, und bricht dann mitten im Wert um: Das "X" rutscht in den Balken
+--- darunter. Der Würfel gibt dem Feld mehr Platz und setzt die Schrift etwas kleiner, damit der Wert in einer Zeile bleibt
+function B.headers()
+  for _, o in ipairs(getObjectsWithTag("Enemy")) do
+    for _, part in ipairs(isContainer(o) and {} or { "move", "attack", "range" }) do
+      local n = #uiText(o.UI, part .. "Val", "text")
+      if n > 2 and uiText(o.UI, part .. "Val", "horizontalOverflow") ~= "Overflow" then
+        pcall(function()
+          o.UI.setAttribute(part .. "Val", "fontSize", tostring(math.max(40, math.min(60, math.floor(190 / n)))))
+          o.UI.setAttribute(part .. "Val", "minWidth", tostring(40 * n))
+          o.UI.setAttribute(part .. "Panel", "minWidth", tostring(40 * n + 90))
+          o.UI.setAttribute(part .. "Val", "horizontalOverflow", "Overflow")
+        end)
+      end
+    end
+  end
+end
+
 -- ---------------------------------------------------------------- Klicks
 
 function uiModNext() _G.kiNext() end

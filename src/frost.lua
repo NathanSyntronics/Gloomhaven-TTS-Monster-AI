@@ -157,6 +157,12 @@ local function matOf(seat)
   for _, o in ipairs(getObjectsWithTag("Player Mat")) do if seat and ownerOf(o) == seat then return o end end
 end
 
+--- Klasse, der eine Spielermatte gehört
+function FH.classAt(mat)
+  local seat = ownerOf(mat)
+  for _, o in ipairs(getObjectsWithTag("Character")) do if seat and ownerOf(o) == seat then return trim(o.getName()) end end
+end
+
 --- Sitzplatzfarbe einer Klasse
 function FH.colorOf(class)
   local seat = seatOf(class)
