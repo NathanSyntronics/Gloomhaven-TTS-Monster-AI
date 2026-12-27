@@ -13,7 +13,7 @@ L.en = {
   language_now = "{ai}: The language is now English.",
   ai = "Monster AI",
   hotkey = "Monster AI: Continue",
-  about = "Add-on for Gloomhaven Enhanced: moves the monsters by the rules.\n"
+  about = "Add-on for Gloomhaven Enhanced and Frosthaven Enhanced: moves the monsters by the rules.\n"
     .. "1. Put it next to the board and lock it with L. Delete an older Monster AI cube first.\n"
     .. "2. After setting up a scenario press \"Show grid\" once and check what it recognises.\n"
     .. "3. After your turn click your own row in the initiative tracker as usual. If a monster group is next, it starts by itself.\n"
@@ -32,7 +32,7 @@ L.en = {
   read_error = "{ai}: Error while reading the board: {text}",
   sees = "{ai} sees: {tiles}, {n} hexes, {doors} ({closed} closed), {m} monsters, {players}.",
   tile = "{n} map tile", tiles = "{n} map tiles", door = "{n} door", doors = "{n} doors", player = "{n} player figure", players = "{n} player figures",
-  legend = "Colours: green = obstacle, red = trap, orange = hazardous, purple = difficult, blue = door/corridor, black = closed. Small hexagons: red = monster, blue = player.",
+  legend = "Colours: green = obstacle, red = trap, orange = hazardous, purple = difficult, light blue = ice, blue = door/corridor, black = closed. Small hexagons: red = monster, blue = player.",
   group_ini = "{kind}: initiative {n}", group_nocard = "{kind}: no open ability card found",
   tracker_none = "Initiative tracker: empty (fills when the next round starts)",
   tracker_at = "Initiative tracker: {n} rows, current turn: {ini} {name}", tracker_done = "Initiative tracker: {n} rows, all done",
@@ -41,12 +41,15 @@ L.en = {
   c_move = "Move {v}", c_jump = " Jump", c_attack = "Attack {v}", c_range = " Range {n}", c_targets = " Target {n}", c_area = " Area ({n} hexes)",
   c_one = " (all on one target)", c_adjacent = " all adjacent", c_all = " all in range", c_elite = " (elite only)", c_normal = " (normal only)",
   c_heal = "Heal {v}", c_special = "Special {v}", c_focus = "Focus: {rule}", c_teleport = "Teleport to the focus",
-  focus_ini = "highest initiative", focus_low = "fewest hit points", focus_high = "most hit points",
+  c_near = " (melee)", c_through = " all it moves past", c_herd = " (X = {kind}s on the map)", c_vs_wound = " (+2 against Wound)", c_vs_water = " (+1 against targets in water)",
+  c_grant = "The closest {kind} within range {n} acts as well: {list}", c_grants = "Every {kind} within range {n} acts as well: {list}",
+  focus_ini = "highest initiative", focus_low = "fewest hit points", focus_high = "most hit points", focus_far = "farthest enemy",
   elite = " (elite)", ally = " (allied)", ["and"] = " and ",
 
   -- elements
   fire = "Fire", ice = "Ice", air = "Air", earth = "Earth", light = "Light", dark = "Dark",
   el_used = "   {el} is consumed.", el_missing = "   {el} is not available.", el_none = "   No element available.", el_strong = "   {el} is now strong.",
+  ask_create = "{kind}: Which element is infused?",
   ask_el = "Is {el} available (strong or waning)?", yes_use = "Yes, consume it", no = "No",
 
   -- panel
@@ -104,6 +107,8 @@ L.en = {
   -- a monster's turn
   end_remove = "   Remove at the end of the turn: {list}",
   regenerates = "{name} regenerates: {result}.", regenerate_hand = "{name} has Regenerate: heal 1 first.",
+  form_elite = "{name} switches its form: elite from now on.", form_normal = "{name} switches its form: normal from now on.",
+  form_hand = "{name} switches its form, too. Please do that by hand (named monster), I use the values it shows now.",
   stunned = "{name} is stunned and skips its turn.", disarmed = "{name} is disarmed: no attack.", immobile = "{name} cannot move (Immobilize).",
   tie_random = "{name}: Tie between {list}, chance picks {focus}.", tie_ini = "{name}: Tie, {focus} acts earlier{ini}.", ini = " (initiative {n})",
   focus_rule = "{name} focuses on {focus} ({rule}).",
@@ -114,6 +119,9 @@ L.en = {
   tele = "{name} teleports next to {focus}{tie}.", tele_trap = "{name} lands in a trap or hazardous terrain: resolve the damage!",
   no_target = "{name}: no target in range, no attack.", no_attack = "{name} has no enemy it can reach.",
   attacks = "{name} attacks: {list}", hit = "{name} for {n}", advantage = "advantage", disadvantage = "disadvantage", flank = "+{n} ally next to the target",
+  in_water = "+1 in water",
+  ask_grant = "{name}: Which {kind} may act?", grant_to = "   {name} lets act: {list}", grant_none = "   {name}: no {kind} within range.",
+  then_go_on = " – please do this by hand first, then press the green button.",
   times = "   {n} attacks, all on the same target.", marker = "   Including +{n} from Attack markers.",
   on = "   {what} on {list}{done}",
   push = "Push {n}", pull = "Pull {n}", tie = " (random out of {n})",
@@ -129,6 +137,7 @@ L.en = {
   none_left = "   No card left in the supply, so nothing happens: {list}",
   set = "set", had = "already there", immune = "immune: {list}",
   mark_hand = "   Please place the marker by hand on: {list}", mark_done = " – marker placed",
+  removed_from = "{name}: {list} removed.",
   removed = ", {list} removed", poisoned = "no hit points because of Poison", enter_hand = "please enter it by hand", healed = "+{n}, now {hp}/{max}",
   hurt = "{name}: {n} damage from {why}, {hp}/{max} left.", hurt_hand = "{name}: {n} damage from {why}, please subtract it.",
   killed = "{name} is killed by {why}. Please remove it as usual.", own_card = "its own card",
@@ -188,6 +197,9 @@ L.en = {
   m_MANTICORA = "Manticore", m_CRASC = "Crasc", m_EVIL_WATCHER = "Evil watcher", m_GOLEM = "Golem", m_TREE_ENT = "Tree ent",
 
   cards = {
+    { "^Nach einem Angriff: ", "After an attack: " }, { "^Nach einer Bewegung: ", "After a move: " },
+    { "Erzeugt ein beliebiges Element", "Creates any element" }, { "Erzeugt (%a+) oder Eis", "Creates %1 or Ice" }, { "Erzeugt (%a+) oder Erde", "Creates %1 or Earth" },
+    { "Erzeugt (%a+) oder Luft", "Creates %1 or Air" }, { "Erzeugt (%a+) oder Dunkelheit", "Creates %1 or Dark" },
     { "Verbraucht ein beliebiges Element", "Consumes any element" },
     { "Verbraucht ", "Consumes " },
     { "%[mit ", "[with " },
@@ -195,7 +207,22 @@ L.en = {
     { "Alle angrenzenden Gegner und Verbündeten erleiden (%d+) Schaden", "All adjacent enemies and allies suffer %1 damage" },
     { "Alle angrenzenden Gegner erleiden (%d+) Schaden", "All adjacent enemies suffer %1 damage" },
     { "Alle Figuren, die an das Ziel angrenzen, erleiden (%d+) Schaden", "All figures adjacent to the target suffer %1 damage" },
+    { "Alle Gegner, die an das Ziel angrenzen, erleiden (%d+) Schaden", "All enemies adjacent to the target suffer %1 damage" },
+    { "Alle Gegner in Reichweite (%d+) erleiden (%d+) Schaden", "All enemies within range %1 suffer %2 damage" },
     { "Alle Gegner erleiden (%d+) Schaden", "All enemies suffer %1 damage" },
+    { "Alle Gegner neben dem neuen Hindernis erleiden (%d+) Schaden", "All enemies next to the new obstacle suffer %1 damage" },
+    { "Alle Gegner neben dem neuen Hindernis erleiden Schaden wie durch gefährliches Gelände", "All enemies next to the new obstacle suffer hazardous terrain damage" },
+    { "Alle angrenzenden Gegner erleiden Schaden wie durch gefährliches Gelände", "All adjacent enemies suffer hazardous terrain damage" },
+    { "Alle angrenzenden Gegner erleiden Schaden wie durch eine Falle", "All adjacent enemies suffer trap damage" }, { ", danach ist dieses Monster besiegt", ", then this monster dies" },
+    { "Jedes Ziel greift einen eigenen Verbündeten neben sich an: Angriff 3 im Nahkampf mit dem eigenen Modifikatordeck, nach Initiative %(Gedankenkontrolle%)", "Each target attacks one of its own allies next to it: Attack 3, melee, with its own modifier deck, in initiative order (mind control)" },
+    { "Das Ziel erleidet Schaden in Höhe seines Schildwerts gegen diesen Angriff", "The target suffers damage equal to its Shield value for this attack" }, { "dieser Schaden ist doppelt so hoch", "this damage is doubled" },
+    { "Formwechsel: Elite wird normal, normal wird Elite", "Switch form: elite becomes normal, normal becomes elite" },
+    { "Sondertext der Statuskarte beachten", "See the special text on the stat card" }, { "Sondertext der Karte beachten", "See the special text on the card" },
+    { "Hindernis %(1 Feld%) in ein angrenzendes freies Hex legen, möglichst nah an einem Gegner", "Creates an obstacle (1 hex) in an adjacent empty hex, as close to an enemy as possible" },
+    { "Wasser %(1 Feld%) in ein angrenzendes freies Hex legen", "Creates a water tile (1 hex) in an adjacent empty hex" },
+    { " %(Rang wie der Beschwörer%) auf ein angrenzendes Hex mit Wasser", " (same rank as the summoner) on an adjacent hex with water" },
+    { ", Anzahl = Trefferpunkte / 5 %(höchstens 3%)", ", as many as its hit points / 5 (at most 3)" },
+    { "Heilung %(selbst%) in Höhe des Schadens, den das Ziel des Angriffs erlitten hat", "Heal (self) equal to the damage the target of the attack suffered" },
     { "Erleidet selbst (%d+) Schaden", "Suffers %1 damage itself" },
     { "Alle Scouts handeln noch einmal %(Gruppe erneut anklicken%)", "All Scouts act again (click the group once more)" },
     { "Alle Verbündeten: (%+%d+) Angriff auf alle Angriffe diese Runde", "All allies: %1 Attack on all attacks this round" },
@@ -221,7 +248,8 @@ L.en = {
     { "für jedes getroffene Ziel", "for each target hit" },
     { "Plündern", "Loot" }, { "Heilung", "Heal" }, { "Schild", "Shield" }, { "Vergeltung", "Retaliate" }, { "Stoßen", "Push" }, { "Ziehen", "Pull" }, { "Ziele (%d)", "Target %1" },
     { "selbst und alle angrenzenden Verbündeten", "self and all adjacent allies" }, { "selbst und alle Verbündeten", "self and all allies" }, { "%(selbst%)", "(self)" },
-    { "alle angrenzenden Gegner", "all adjacent enemies" }, { "ein angrenzender Gegner", "one adjacent enemy" }, { "alle angrenzenden Verbündeten", "all adjacent allies" },
+    { "alle angrenzenden Gegner", "all adjacent enemies" }, { "ein angrenzender Gegner", "one adjacent enemy" }, { "ein Gegner", "one enemy" }, { "%((%d+) Gegner", "(%1 enemies" },
+    { "alle Piranha Pig", "all Piranha Pigs" }, { "alle angrenzenden Verbündeten", "all adjacent allies" },
     { "alle Gegner", "all enemies" }, { "alle Verbündeten", "all allies" },
     { "in Reichweite", "within range" }, { "%(Reichweite (%d+)%)", "(Range %1)" }, { "%(Elite%)", "(elite)" },
   },
@@ -232,7 +260,7 @@ L.de = {
   language_now = "{ai}: Die Sprache ist jetzt Deutsch.",
   ai = "Monster-KI",
   hotkey = "Monster-KI: Weiter",
-  about = "Zusatz für Gloomhaven Enhanced: zieht die Monster nach den Regeln.\n"
+  about = "Zusatz für Gloomhaven Enhanced und Frosthaven Enhanced: zieht die Monster nach den Regeln.\n"
     .. "1. Neben das Spielfeld legen und mit L fixieren. Einen älteren Monster-KI-Würfel vorher löschen.\n"
     .. "2. Nach dem Szenarioaufbau einmal \"Raster zeigen\" drücken und prüfen, was erkannt wird.\n"
     .. "3. Nach dem eigenen Zug wie gewohnt die eigene Zeile im Initiative-Tracker anklicken. Ist danach eine Monstergruppe dran, startet sie von allein.\n"
@@ -250,7 +278,7 @@ L.de = {
   read_error = "{ai}: Fehler beim Lesen des Spielfelds: {text}",
   sees = "{ai} erkennt: {tiles}, {n} Felder, {doors} ({closed} zu), {m} Monster, {players}.",
   tile = "{n} Kartenteil", tiles = "{n} Kartenteile", door = "{n} Tür", doors = "{n} Türen", player = "{n} Spielerfigur", players = "{n} Spielerfiguren",
-  legend = "Farben: grün = Hindernis, rot = Falle, orange = gefährlich, lila = schwierig, blau = Tür/Korridor, schwarz = geschlossen. Kleine Sechsecke: rot = Monster, blau = Spieler.",
+  legend = "Farben: grün = Hindernis, rot = Falle, orange = gefährlich, lila = schwierig, hellblau = Eis, blau = Tür/Korridor, schwarz = geschlossen. Kleine Sechsecke: rot = Monster, blau = Spieler.",
   group_ini = "{kind}: Initiative {n}", group_nocard = "{kind}: keine offene Fähigkeitskarte gefunden",
   tracker_none = "Initiative-Tracker: leer (füllt sich beim nächsten Rundenstart)",
   tracker_at = "Initiative-Tracker: {n} Zeilen, am Zug: {ini} {name}", tracker_done = "Initiative-Tracker: {n} Zeilen, alle fertig",
@@ -258,11 +286,14 @@ L.de = {
   c_move = "Bewegung {v}", c_jump = " Sprung", c_attack = "Angriff {v}", c_range = " Rw. {n}", c_targets = " Ziele {n}", c_area = " Fläche ({n} Felder)",
   c_one = " (alles auf ein Ziel)", c_adjacent = " alle angrenzenden", c_all = " alle in Reichweite", c_elite = " (nur Elite)", c_normal = " (nur normale)",
   c_heal = "Heilung {v}", c_special = "Spezial {v}", c_focus = "Fokus: {rule}", c_teleport = "Teleport zum Fokus",
+  c_near = " (Nahkampf)", c_through = " alle, an denen es vorbeikommt", c_herd = " (X = Zahl der {kind}s auf dem Plan)", c_vs_wound = " (+2 gegen Wound)", c_vs_water = " (+1 gegen Ziele im Wasser)",
+  c_grant = "Der nächste {kind} in Reichweite {n} handelt mit: {list}", c_grants = "Jeder {kind} in Reichweite {n} handelt mit: {list}", focus_far = "am weitesten entfernter Gegner",
   focus_ini = "höchste Initiative", focus_low = "wenigste Trefferpunkte", focus_high = "meiste Trefferpunkte",
   elite = " (Elite)", ally = " (verbündet)", ["and"] = " und ",
 
   fire = "Feuer", ice = "Eis", air = "Luft", earth = "Erde", light = "Licht", dark = "Dunkelheit",
   el_used = "   {el} wird verbraucht.", el_missing = "   {el} ist nicht verfügbar.", el_none = "   Kein Element verfügbar.", el_strong = "   {el} ist jetzt stark.",
+  ask_create = "{kind}: Welches Element entsteht?",
   ask_el = "Ist {el} verfügbar (stark oder schwindend)?", yes_use = "Ja, wird verbraucht", no = "Nein",
 
   p_answer = "Bitte unten antworten", p_next = "Weiter: {name}", p_finish = "{kind} abschließen", p_monsters = "Nächste Monster",
@@ -316,6 +347,8 @@ L.de = {
 
   end_remove = "   Am Zugende entfernen: {list}",
   regenerates = "{name} regeneriert: {result}.", regenerate_hand = "{name} hat Regenerate: erst 1 heilen.",
+  form_elite = "{name} wechselt die Form: ab jetzt Elite.", form_normal = "{name} wechselt die Form: ab jetzt normal.",
+  form_hand = "{name} wechselt auch die Form. Das macht bitte von Hand (benanntes Monster), ich rechne mit den jetzigen Werten.",
   stunned = "{name} ist betäubt (Stun) und setzt aus.", disarmed = "{name} ist entwaffnet (Disarm): kein Angriff.", immobile = "{name} kann sich nicht bewegen (Immobilize).",
   tie_random = "{name}: Gleichstand zwischen {list}, der Zufall wählt {focus}.", tie_ini = "{name}: Gleichstand, {focus} ist früher dran{ini}.", ini = " (Initiative {n})",
   focus_rule = "{name} nimmt {focus} in den Fokus ({rule}).",
@@ -326,6 +359,9 @@ L.de = {
   tele = "{name} teleportiert sich neben {focus}{tie}.", tele_trap = "{name} landet in einer Falle oder gefährlichem Gelände: Schaden abhandeln!",
   no_target = "{name}: kein Ziel in Reichweite, kein Angriff.", no_attack = "{name} hat keinen erreichbaren Gegner.",
   attacks = "{name} greift an: {list}", hit = "{name} mit {n}", advantage = "Vorteil", disadvantage = "Nachteil", flank = "+{n} Verbündeter am Ziel",
+  in_water = "+1 im Wasser",
+  ask_grant = "{name}: Welcher {kind} soll mithandeln?", grant_to = "   {name} lässt mithandeln: {list}", grant_none = "   {name}: kein {kind} in Reichweite.",
+  then_go_on = " – das bitte erst von Hand erledigen, dann den grünen Knopf drücken.",
   times = "   {n} Angriffe, alle auf dasselbe Ziel.", marker = "   Darin enthalten: +{n} durch Attack-Marker.",
   on = "   {what} bei {list}{done}",
   push = "Stoßen {n}", pull = "Ziehen {n}", tie = " (Zufall aus {n})",
@@ -340,6 +376,7 @@ L.de = {
   none_left = "   Keine Karte mehr im Vorrat, es entfällt: {list}",
   set = "gesetzt", had = "schon vorhanden", immune = "immun: {list}",
   mark_hand = "   Marke bitte von Hand legen bei: {list}", mark_done = " – Marke liegt",
+  removed_from = "{name}: {list} entfernt.",
   removed = ", {list} entfernt", poisoned = "keine Trefferpunkte wegen Poison", enter_hand = "bitte von Hand eintragen", healed = "+{n}, jetzt {hp}/{max}",
   hurt = "{name}: {n} Schaden durch {why}, noch {hp}/{max}.", hurt_hand = "{name}: {n} Schaden durch {why}, bitte abziehen.",
   killed = "{name} ist durch {why} besiegt. Bitte wie gewohnt vom Feld nehmen.", own_card = "die eigene Karte",

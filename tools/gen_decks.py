@@ -276,4 +276,4 @@ def main():
         assert text.count(old)==1,old
         text=text.replace(old,new)
     open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),'src','data_decks.lua'),'w',encoding='utf-8',newline='\n').write(text); print(n,'cards',len(bosses),'bosses')
-main()
+if __name__=='__main__': main()

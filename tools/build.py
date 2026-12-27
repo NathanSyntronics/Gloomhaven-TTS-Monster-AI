@@ -12,31 +12,31 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import panel_xml
 
-VERSION = '1.7'
+VERSION = '1.8'
 
 HEAD = '''-- ============================================================================
--- MONSTER AI for "Gloomhaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
+-- MONSTER AI for "Gloomhaven Enhanced" and "Frosthaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
 --
 -- Source code, manual and licence:
 --   https://github.com/NathanSyntronics/Gloomhaven-TTS-Monster-AI
 --
 -- An extra object: put it on the table, the mod itself stays unchanged.
 -- Determines focus, path, destination and targets by the rules of Gloomhaven
--- (first edition and FAQ), moves the figures and sets conditions. Modifier cards
--- and damage stay with the players. English and German, see "TEXTS".
+-- (first edition and FAQ) and Frosthaven, moves the figures and sets conditions. Modifier
+-- cards and damage stay with the players. English and German, see "TEXTS".
 --
 -- Free software under the GNU Affero General Public License, version 3 or later
 -- (SPDX: AGPL-3.0-or-later), without any warranty. Whoever passes this script on, changed
 -- or not, has to do so under the same licence. The ability card data comes from Gloomhaven
 -- Secretariat (https://github.com/Lurkars/gloomhavensecretariat, same licence).
 --
--- Unofficial fan project. Gloomhaven is a game by Cephalofair Games, all rights to its names
--- and contents belong to them.
+-- Unofficial fan project. Gloomhaven and Frosthaven are games by Cephalofair Games, all rights
+-- to their names and contents belong to them.
 -- ============================================================================
 
 '''
 
-# what the card data in data_decks.lua is written in
+# what the card data in data_decks.lua and data_frost.lua is written in
 CARDS = '''  -- Bausteine der Kartendaten: C = Karte, M = Bewegung, A = Angriff, H = Heilung, X = Text, SP = Boss-Spezialaktion,
   -- F = eigene Fokusregel, T = Teleport neben den Fokus
   local function C(ini, shuffle, ...) return { ini = ini, shuffle = shuffle, actions = { ... } } end
@@ -47,6 +47,9 @@ CARDS = '''  -- Bausteine der Kartendaten: C = Karte, M = Bewegung, A = Angriff,
   local function SP(n) return { t = "special", v = n, o = {} } end
   local function F(rule, o) return { t = "focus", v = rule, o = o or {} } end
   local function T() return { t = "teleport", v = 0, o = {} } end
+  -- Frosthaven: K = Karte mit den Prüfsummen ihrer Texte im Mod, G = ein anderes Monster handelt mit
+  local function K(ini, shuffle, sums, ...) return { ini = ini, shuffle = shuffle, sums = sums, actions = { ... } } end
+  local function G(kind, o, ...) return { t = "grant", v = kind, o = o, list = { ... } } end
 
 '''
 
@@ -59,13 +62,13 @@ def read(name):
 def script():
     """All modules in one file. The larger ones get a function of their own: Lua allows only 200 local names per function."""
     table = read('tts.lua')
-    for name in ('panel.lua', 'summons.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
+    for name in ('frost.lua', 'panel.lua', 'summons.lua', 'figures.lua', 'limbs.lua', 'motion.lua'):
         mark = '--@include ' + name
         assert table.count(mark) == 1, mark
         table = table.replace(mark, 'do local module = function()\n' + read(name) + 'end module() end')
     assert table.count('--@include rig.lua') == 1
     table = table.replace('--@include rig.lua', read('rig.lua').rstrip())
-    text = HEAD + 'local D = {}\ndo\n' + CARDS + read('data_shapes.lua') + '\n' + read('data_decks.lua') + 'end\n\n'
+    text = HEAD + 'local D = {}\ndo\n' + CARDS + read('data_shapes.lua') + '\n' + read('data_decks.lua') + '\n' + read('data_frost.lua') + 'end\n\n'
     text += 'local E = (function()\n' + read('engine.lua') + 'return E\nend)()\n\n' + read('texts.lua') + '\n' + table
     assert text.count('@VERSION@') == 1
     return text.replace('@VERSION@', VERSION)

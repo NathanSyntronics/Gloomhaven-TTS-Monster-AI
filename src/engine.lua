@@ -35,7 +35,7 @@ function E.newBoard()
   return { hex = {}, figs = {}, occ = {} }
 end
 
---- Legt ein Hexfeld an oder ergänzt es. props: conn, blocked, obst, trap, hazard, diff
+--- Legt ein Hexfeld an oder ergänzt es. props: conn, blocked, obst, trap, hazard, diff, ice, water
 function E.addHex(board, q, r, tile, props)
   local k = key(q, r)
   local h = board.hex[k]
@@ -74,7 +74,10 @@ local geoCache = {}
 --- aneinanderliegenden Kartenteilen).
 function E.finish(board)
   local keys = {}
-  for k in pairs(board.hex) do keys[#keys + 1] = k end
+  for k, h in pairs(board.hex) do
+    keys[#keys + 1] = k
+    if h.ice then board.ice = true end
+  end
   table.sort(keys)
   board.keys = keys
 
@@ -274,9 +277,29 @@ local function landing(mode, h)
   return (h.diff and 1 or 0) + ((h.trap or h.hazard) and TRAP or 0)
 end
 
---- Kürzeste Wege vom Standort der Figur. Ergebnis: cost[k] (Ende auf k), mid[k], prev[k]
+--- Ein Schritt von Feld k in Richtung d. Auf Eis (Frosthaven) rutscht jeder, der geht, in derselben Richtung weiter, ohne dafür Bewegung auszugeben,
+--- bis er wieder festen Boden unter den Füßen hat oder etwas im Weg steht.
+--- Rückgabe: Feld, auf dem der Schritt endet, seine Kosten und die Felder, über die er bis dahin führt; nil, wenn er nicht möglich ist
+local function step(board, mover, mode, k, d)
+  local n = (board.geo.nb[k] or {})[d]
+  local h = n and board.hex[n]
+  if not h or not canPass(board, mover, mode, h) then return nil end
+  local c, via = stepCost(mode, h), nil
+  while h.ice and mode == "walk" do
+    local nk = (board.geo.nb[n] or {})[d]
+    local nh, o = nk and board.hex[nk], nk and board.occ[nk]
+    if not nh or nh.blocked or nh.obst or (o and o ~= mover) then break end
+    via = via or {}
+    via[#via + 1] = n
+    n, h = nk, nh
+    c = c + ((h.trap or h.hazard) and TRAP or 0)
+  end
+  return n, c, via
+end
+
+--- Kürzeste Wege vom Standort der Figur. Ergebnis: cost[k] (Ende auf k), mid[k], prev[k], via[k] (überrutschte Felder davor)
 function E.paths(board, mover, mode)
-  local mid, prev, cost = { [mover.k] = 0 }, {}, { [mover.k] = 0 }
+  local mid, prev, cost, via = { [mover.k] = 0 }, {}, { [mover.k] = 0 }, {}
   local done, heap, same = {}, {}, {}
   heapPush(heap, 0, mover.k)
   while #heap > 0 do
@@ -284,23 +307,19 @@ function E.paths(board, mover, mode)
     local k = top[2]
     if not done[k] then
       done[k] = true
-      local nb = board.geo.nb[k] or {}
       for d = 1, 6 do
-        local n = nb[d]
+        local n, more, over = step(board, mover, mode, k, d)
         if n and not done[n] then
-          local h = board.hex[n]
-          if canPass(board, mover, mode, h) then
-            local c = mid[k] + stepCost(mode, h)
-            if not mid[n] or c < mid[n] then
-              mid[n] = c
-              prev[n] = k
-              same[n] = 1
-              heapPush(heap, c, n)
-            elseif c == mid[n] then
-              -- gleich langer Weg: der Zufall entscheidet
-              same[n] = same[n] + 1
-              if chance(same[n]) then prev[n] = k end
-            end
+          local c = mid[k] + more
+          if not mid[n] or c < mid[n] then
+            mid[n] = c
+            prev[n], via[n] = k, over
+            same[n] = 1
+            heapPush(heap, c, n)
+          elseif c == mid[n] then
+            -- gleich langer Weg: der Zufall entscheidet
+            same[n] = same[n] + 1
+            if chance(same[n]) then prev[n], via[n] = k, over end
           end
         end
       end
@@ -311,11 +330,44 @@ function E.paths(board, mover, mode)
       cost[k] = c + landing(mode, board.hex[k])
     end
   end
-  return { cost = cost, mid = mid, prev = prev, start = mover.k }
+  return { cost = cost, mid = mid, prev = prev, via = via, start = mover.k }
+end
+
+--- Dasselbe wie costsTo, wenn Eis auf dem Plan liegt: Schritte lassen sich dann nicht einfach rückwärts gehen
+local function costsOnIce(board, mover, mode, target)
+  local back = {}
+  for _, k in ipairs(board.keys) do
+    if k == mover.k or canPass(board, mover, mode, board.hex[k]) then
+      for d = 1, 6 do
+        local n, c = step(board, mover, mode, k, d)
+        if n then
+          back[n] = back[n] or {}
+          table.insert(back[n], { k, c })
+        end
+      end
+    end
+  end
+  local rem, done, heap = { [target] = 0 }, {}, {}
+  heapPush(heap, 0, target)
+  while #heap > 0 do
+    local k = heapPop(heap)[2]
+    if not done[k] then
+      done[k] = true
+      for _, e in ipairs(back[k] or {}) do
+        local c = rem[k] + e[2]
+        if not done[e[1]] and (not rem[e[1]] or c < rem[e[1]]) then
+          rem[e[1]] = c
+          heapPush(heap, c, e[1])
+        end
+      end
+    end
+  end
+  return rem
 end
 
 --- Restkosten von jedem Feld bis zum Ziel (Kosten entstehen beim Betreten).
 local function costsTo(board, mover, mode, target)
+  if board.ice and mode == "walk" then return costsOnIce(board, mover, mode, target) end
   local rem, done, heap = { [target] = 0 }, {}, {}
   heapPush(heap, 0, target)
   while #heap > 0 do
@@ -345,6 +397,8 @@ local function route(paths, k)
   local list = {}
   while k and k ~= paths.start do
     table.insert(list, 1, k)
+    local via = paths.via[k] or {}
+    for i = #via, 1, -1 do table.insert(list, 1, via[i]) end
     k = paths.prev[k]
   end
   return list
@@ -645,13 +699,63 @@ end
 --- Weg zu einem der gleichwertigen Felder
 E.route = function(ctx, k) return route(ctx.paths, k) end
 
+--- Gegner auf einem der Felder oder direkt daneben
+local function alongside(board, mover, path)
+  local list = {}
+  for _, f in ipairs(board.figs) do
+    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead then
+      for _, k in ipairs(path) do
+        if (E.rangeFrom(board, k)[f.k] or 9) <= 1 then
+          list[#list + 1] = f
+          break
+        end
+      end
+    end
+  end
+  return list
+end
+
+--- Dasselbe für einen Sprung, der alle trifft, an denen er vorbeiführt: Von gleich langen Wegen dürfen die Spieler wählen, also den mit den wenigsten Opfern
+function E.quiet(ctx, k)
+  local board, mover, mode = ctx.board, ctx.mover, ctx.mode
+  if mode == "walk" then return route(ctx.paths, k) end
+  local rem, path, best, count, same, tries = costsTo(board, mover, mode, k), {}, nil, nil, 0, 0
+  local function go(at)
+    if tries > 400 then return end
+    if at == k then
+      tries = tries + 1
+      local n = #alongside(board, mover, path)
+      if not count or n < count then count, same = n, 0 end
+      if n == count then
+        same = same + 1
+        if same == 1 or chance(same) then
+          best = {}
+          for i, x in ipairs(path) do best[i] = x end
+        end
+      end
+      return
+    end
+    for d = 1, 6 do
+      local n, c = step(board, mover, mode, at, d)
+      if n and rem[n] and rem[at] == rem[n] + c + (n == k and landing(mode, board.hex[n]) or 0) then
+        path[#path + 1] = n
+        go(n)
+        path[#path] = nil
+      end
+    end
+  end
+  if rem[mover.k] then go(mover.k) end
+  return best or route(ctx.paths, k)
+end
+
 --- Stoßen (pull = false) oder Ziehen einer Figur um n Felder: jeder Schritt führt genau ein Feld weiter weg bzw. näher heran.
 --- Rückgabe: Liste der möglichen Endfelder { k, path } mit der größten erreichbaren Schrittzahl
 function E.forced(board, source, fig, n, pull)
   local dist, best, ends, known = E.rangeFrom(board, source), 0, {}, {}
-  local function walk(k, path)
-    if #path > 0 and #path >= best and not board.occ[k] and not board.hex[k].obst then
-      if #path > best then best, ends, known = #path, {}, {} end
+  local slides = not (fig.stats and fig.stats.fly)
+  local function walk(k, path, steps)
+    if steps > 0 and steps >= best and (not board.occ[k] or board.occ[k] == fig) and not board.hex[k].obst then
+      if steps > best then best, ends, known = steps, {}, {} end
       if not known[k] then
         known[k] = true
         local copy = {}
@@ -659,20 +763,28 @@ function E.forced(board, source, fig, n, pull)
         ends[#ends + 1] = { k = k, path = copy }
       end
     end
-    if #path == n or not dist[k] then return end
+    if steps == n or not dist[k] then return end
     for d = 1, 6 do
       local nk = (board.geo.nb[k] or {})[d]
       if nk and dist[nk] == dist[k] + (pull and -1 or 1) then
-        local h, o = board.hex[nk], board.occ[nk]
+        local h, o, length = board.hex[nk], board.occ[nk], #path
         if not h.blocked and not h.obst and (not o or o.team == fig.team) then
           path[#path + 1] = nk
-          walk(nk, path)
-          path[#path] = nil
+          -- auf Eis rutscht die Figur in derselben Richtung weiter
+          while h.ice and slides do
+            local on = (board.geo.nb[nk] or {})[d]
+            local x, there = on and board.hex[on], on and board.occ[on]
+            if not x or x.blocked or x.obst or (there and there ~= fig) then break end
+            nk, h = on, x
+            path[#path + 1] = nk
+          end
+          walk(nk, path, steps + 1)
+          for i = #path, length + 1, -1 do path[i] = nil end
         end
       end
     end
   end
-  walk(fig.k, {})
+  walk(fig.k, {}, 0)
   return ends
 end
 
@@ -699,7 +811,7 @@ function E.emptyNear(board, fig, around)
   for d = 1, 6 do
     local k = (board.geo.nb[around or fig.k] or {})[d]
     local h = k and board.hex[k]
-    if h and not h.blocked and not h.obst and not h.trap and not h.hazard and not h.diff and not h.token and not board.occ[k] then
+    if h and not h.blocked and not h.obst and not h.trap and not h.hazard and not h.diff and not h.ice and not h.token and not board.occ[k] then
       local dist, near = E.rangeFrom(board, k), BIG - 1
       for _, f in ipairs(around and {} or board.figs) do
         if f.team ~= fig.team and not f.dead and f.team ~= "N" and dist[f.k] and dist[f.k] < near then near = dist[f.k] end
@@ -732,4 +844,17 @@ function E.targets(board, mover, att, focus, rank)
     end
   end
   return best, bo
+end
+
+--- Gegner, an denen eine Figur auf ihrem Weg vorbeigekommen ist (auf einem der Felder oder direkt daneben), der Fokus zuerst.
+--- Rückgabe wie bei E.targets
+function E.passed(board, mover, path, focus, rank)
+  local list, start = alongside(board, mover, path), E.rangeFrom(board, mover.k)
+  local function of(f) return rank and rank[f] or { cost = 0, dist = start[f.k] or BIG, ini = f.ini or BIG } end
+  table.sort(list, function(a, b)
+    if a == focus or b == focus then return a == focus and b ~= focus end
+    return rankLess(of(a), of(b))
+  end)
+  local first = table.remove(list, 1)
+  if first then return first, { focusDis = 0, extras = list, extraDis = 0 } end
 end

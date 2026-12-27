@@ -223,6 +223,8 @@ local function complete(rig, pose)
   return pose
 end
 
+-- Wer fliegt (hov = so hoch), berührt den Boden nicht: Alle Haltungen sind gerechnet, als stünde er darauf, angehoben wird erst ganz am Ende
+-- (R.finish). low = 1: liegt am Boden, dazwischen hängt er tiefer
 --- Zwischen zwei Haltungen überblenden
 function R.mix(rig, a, b, t)
   if t <= 0 then return a elseif t >= 1 then return b end
@@ -233,6 +235,7 @@ function R.mix(rig, a, b, t)
   if a.flying or b.flying then o.flying = lerp(a.flying or 0, b.flying or 0, t) end
   if a.wings or b.wings then o.wings = lerp(a.wings or 0, b.wings or 0, t) end
   if a.blow or b.blow then o.blow = lerp(a.blow or 0, b.blow or 0, t) end
+  if a.low or b.low then o.low = lerp(a.low or 0, b.low or 0, t) end
   if a.spell or b.spell then o.spell = lerp(a.spell or 1, b.spell or 1, t) end
   for _, p in ipairs(rig.parts) do
     local n = p.name
@@ -361,6 +364,15 @@ local function align(rig, pose)
   return pose
 end
 
+--- Wer fliegt, lässt die Beine baumeln
+function man.hang(rig, pose)
+  if rig.at.legR and not pose.legR then
+    leg(rig, pose, "R", 12, 36, 0.10) leg(rig, pose, "L", -10, 44, 0.10)
+    settle(rig, pose)
+  end
+  return complete(rig, pose)
+end
+
 function man.slack(rig, pose, chest, by)
   arm(rig, pose, "R", 0.26, -0.95, 0.10, 0.10, -0.95, 0.26, chest)
   arm(rig, pose, "L", 0.26, -0.95, 0.10, 0.10, -0.95, 0.26, chest)
@@ -401,7 +413,7 @@ function man.stance(rig, name)
     end
     leg(rig, p, "R", 12, 26, 0.22) leg(rig, p, "L", 6, 24, 0.22)
     settle(rig, p)
-    hands(rig, p, qmul(p.pelvis, p.chest))
+    if rig.style.hov then p.low = 0.5 else hands(rig, p, qmul(p.pelvis, p.chest)) end
   elseif name == "disarm" then
     local side = rig.style.hand or "R"
     -- der Bogen steckt in der anderen Hand als die Sehne
@@ -427,7 +439,9 @@ function man.stance(rig, name)
   elseif name == "bound" then
     p.chest = turn(12, 10)
     p.head = turn(16, -12)
+    p.low = rig.style.hov and 0.55 or nil -- die Kette zieht einen Flieger herunter
   elseif name == "down" then
+    p.low = rig.style.hov and 1 or nil
     p.pelvis, p.chest = turn(8, 0, 5), turn(44, 10, 6)
     p.head = turn(34, 14, 10)
     man.slack(rig, p, qmul(p.pelvis, p.chest))
@@ -447,6 +461,7 @@ function man.stance(rig, name)
     p.spell = 0 -- wer nicht bei Sinnen oder entwaffnet ist, hält keinen Zauber aufrecht
   end
   p.mood = name
+  if rig.style.hov and name ~= "down" then man.hang(rig, p) end
   return complete(rig, p)
 end
 
@@ -466,6 +481,11 @@ function man.idle(rig, home, t, w)
   --- aus der Hüfte: Die Beine drehen sich gegen, damit die Füße stehen bleiben
   local function hips(q)
     add(p, home, "pelvis", q)
+    if st.hov then
+      -- in der Luft pendeln sie nach
+      for i, n in ipairs({ "legR", "legL", "shinR", "shinL" }) do if rig.at[n] then add(p, home, n, turn((i > 2 and 6 or 3.5) * w * beat(3, t, i % 2 == 1 and 1.2 or 2.8))) end end
+      return
+    end
     local fix = qmul(conj(p.pelvis), home.pelvis or ONE)
     for _, n in ipairs({ "legR", "legL", "shinR", "shinL" }) do if rig.at[n] then add(p, home, n, fix) end end
   end
@@ -509,14 +529,14 @@ local function stride(phase)
   return lerp(a[1], b[1], t), lerp(a[2], b[2], t)
 end
 function man.walk(rig, home, phase)
-  local st = rig.style.walk
+  local st, up = rig.style.walk, rig.style.hov and 0 or 1
   if st == "fly" then
     -- hebt ab: Beine hängen nach hinten, die Flügel schlagen
     local s = sin(phase * 4 * pi)
     local p = { pelvis = turn(16), chest = qmul(turn(10, 0, 3 * sin(phase * 2 * pi)), home.chest or ONE), head = qmul(turn(-22), home.head or ONE), free = home.free }
     leg(rig, p, "R", -12 + 6 * s, 38, 0.12) leg(rig, p, "L", -20 - 6 * s, 46, 0.12)
     for _, side in ipairs({ "R", "L" }) do for _, n in ipairs({ "arm", "fore", "tool" }) do if rig.at[n .. side] then p[n .. side] = qmul(turn(8 * s), home[n .. side] or ONE) end end end
-    p.flying, p.y, p.tail = 1, 0.17 + 0.035 * s, turn(-16, 8 * s)
+    p.flying, p.y, p.tail = 1, 0.17 * up + 0.035 * s, turn(-16, 8 * s)
     return complete(rig, align(rig, p))
   elseif st == "float" then
     -- schwebt vorgebeugt dahin, die Beine schleifen nach
@@ -524,7 +544,7 @@ function man.walk(rig, home, phase)
     local p = { pelvis = turn(10), chest = qmul(turn(7, 0, 2 * s), home.chest or ONE), head = qmul(turn(-13), home.head or ONE), free = home.free }
     leg(rig, p, "R", -8 + 5 * s, 26, 0.10) leg(rig, p, "L", -16 - 5 * s, 34, 0.10)
     for i, side in ipairs({ "R", "L" }) do for _, n in ipairs({ "arm", "fore", "tool" }) do if rig.at[n .. side] then p[n .. side] = qmul(turn((i == 1 and 5 or -5) * c), home[n .. side] or ONE) end end end
-    p.y, p.blow, p.spell = 0.07 + 0.02 * s, 14 + 5 * s, home.spell
+    p.y, p.blow, p.spell = 0.07 * up + 0.02 * s, 14 + 5 * s, home.spell
     return complete(rig, align(rig, p))
   end
   local p, wide = {}, st == "heavy" and 0.24 or 0.14
@@ -674,7 +694,11 @@ function man.attack(rig, home, ranged)
   a.blow, b.blow, c.blow = -4, 20, 12
   a.spell, b.spell, c.spell = (home.spell or 1) * 0.8, 1.3 * (home.spell or 1), 1.15 * (home.spell or 1)
   if rig.at.wingR then a.wings, b.wings, c.wings, b.flying = 16, -26, -20, 0.3 end
-  for _, p in ipairs({ a, b, c }) do p.free = home.free align(rig, complete(rig, p)) end
+  for _, p in ipairs({ a, b, c }) do
+    p.free, p.low = home.free, home.low
+    align(rig, complete(rig, p))
+  end
+  if rig.style.hov then a.low, b.low = (home.low or 0) - 0.15, (home.low or 0) + 0.2 end -- holt Schwung und stößt herab
   if how == "shoot" or how == "bolt" then return { { 0, home }, { 0.34, a }, { 0.47, b, "in" }, { 0.62, c }, { 1, home } } end
   return { { 0, home }, { 0.36, a }, { 0.50, b, "in" }, { 0.62, c }, { 1, home } }
 end
@@ -698,6 +722,7 @@ function man.hit(rig, home, bx, bz)
   b.pelvis, b.chest, b.head = push(-3), qmul(push(-9), home.chest or ONE), qmul(push(-14), home.head or ONE)
   for _, side in ipairs({ "R", "L" }) do for _, n in ipairs({ "arm", "fore", "tool" }) do if rig.at[n .. side] then b[n .. side] = qmul(turn(12), home[n .. side] or ONE) end end end
   b.free = home.free
+  if rig.style.hov then a.low, b.low = home.low, home.low man.hang(rig, b) end
   complete(rig, a) complete(rig, b)
   return { { 0, home }, { 0.16, a, "out" }, { 0.55, b }, { 1, home } }
 end
@@ -708,7 +733,7 @@ function man.die(rig, home, bx, bz)
   a.pelvis, a.chest, a.head = turn(-3, 0, 3), turn(-8, 8), turn(-16, 10, -8)
   man.slack(rig, a, a.chest)
   if rig.at.legR then leg(rig, a, "R", 34, 78, 0.24) leg(rig, a, "L", 26, 66, 0.24) settle(rig, a) elseif not rig.style.seat then a.y = -0.10 end
-  a.free, a.blow = home.free, 12
+  a.free, a.blow, a.low = home.free, 12, rig.style.hov and 0.75 or nil
   align(rig, complete(rig, a))
   return { { 0, home }, { 0.12, hit[2][2], "out" }, { 0.42, a }, { 0.72, down, "in" }, { 1, down } }
 end
@@ -1012,9 +1037,9 @@ local function wildStance(rig, name)
     if name == "down" then return { broken = 1, crash = 1, sink = 0.02, lean = 3, roll = -5, live = 0 } end
     return {}
   end
-  if name == "stun" then return { lean = 4, roll = 7, head = 14, droop = 0.55, squash = 0.93, live = 0.35, drift = 1 } end
+  if name == "stun" then return { lean = 4, roll = 7, head = 14, droop = 0.55, squash = 0.93, live = 0.35, drift = 1, sink = rig.style.hov and 0.14 or nil } end
   if name == "disarm" then return { lean = 5, head = 24, droop = 0.8, squash = 0.95, live = 0.4, long = 0.6 } end
-  if name == "bound" then return { squash = 0.97, live = 0.8 } end
+  if name == "bound" then return { squash = 0.97, live = 0.8, sink = rig.style.hov and 0.16 or nil } end
   if name == "down" then
     if fall == "melt" then return { squash = 0.34, wide = 0.86, head = 40, droop = 1, live = 0 } end
     if fall == "limp" then return { squash = 0.62, wide = 0.95, roll = 9, lean = 5, head = 16, droop = 1, live = 0, long = 1.25 } end
@@ -1046,7 +1071,7 @@ function wild.walk(rig, home, phase)
   elseif m == "scuttle" then add("yaw", 7 * s) add("y", 0.03 * abs(sin(phase * 6 * pi))) add("roll", 3 * sin(phase * 6 * pi)) add("step", phase) add("tent", 5 * s)
   elseif m == "waddle" then add("roll", 9 * s) add("y", 0.04 * abs(s)) add("step", phase) add("tent", 12 * s) add("lean", 4)
   elseif m == "roll" then add("roller", 360 * phase * 0.72)
-  elseif m == "fly" then add("y", 0.20) add("lean", 14) add("fly", 1)
+  elseif m == "fly" then add("y", rig.style.hov and 0.06 or 0.20) add("lean", 14) add("fly", 1)
   elseif m == "swarm" then add("lean", 0) add("dash", 0.10) add("fly", 1)
   else add("y", 0.03 * abs(s)) add("roll", 3 * s) end
   return o
@@ -1104,6 +1129,7 @@ function wild.pose(rig, o, t)
   local at = base and base.at or { 0, 0.1, 0 }
   p.cx, p.cy, p.cz = at[1], rig.style.move == "roll" and 0.12 or at[2], at[3]
   p.x, p.y, p.z = o.x or 0, (o.y or 0) - (o.sink or 0), o.z or 0
+  if rig.style.hov then p.y = p.y + rig.style.hov * (1 - max(o.fall or 0, o.low or 0)) end
   if o.fly and rig.style.air then p.y = p.y + 0.03 * min(1, o.fly) * sin(t * 5) end
   local flipped = o.flip or 0
   -- wie schnell etwas kreist, hängt nicht von der Lebhaftigkeit ab; nur wer erlahmt, dreht sich in seine Ruhelage zurück
@@ -1258,6 +1284,21 @@ function R.blend(rig, a, b, t)
 end
 function R.kindOf(rig) return R[rig.kind] end
 function R.idle(rig, home, t, w) return R[rig.kind].idle(rig, home, t, w) end
+--- Haltung, zu der eine Figur immer wieder zurückkehrt. Wer fliegt, schwebt schon in Ruhe
+function R.home(rig)
+  if not rig.base then rig.base = rig.style.hov and R[rig.kind].hang and R[rig.kind].hang(rig, {}) or {} end
+  return rig.base
+end
+--- Dieselbe Haltung als Lage der Teile, ohne alles, was sich von selbst bewegt: So kommt die Figur schon auf den Tisch, auch bei Spielern, deren
+--- Spiel die Bewegungen nicht zeigt. nil = die Teile liegen einfach an ihrem Platz
+function R.still(rig)
+  local h = rig.style.hov
+  if not h then return nil end
+  local p = {}
+  for k, v in pairs(R.home(rig)) do p[k] = v end
+  p.y = (p.y or 0) + h
+  return R.out(rig, R.place(rig, p))
+end
 --- Wie lange eine Runde der Ruhebewegung dauert und mit wie vielen Stützstellen sie sich nachzeichnen lässt. Bei Schwärmen schwirren die Flügel,
 --- dafür wiederholt sich dort alles schon nach 2,4 Sekunden
 function R.loop(rig)
@@ -1272,7 +1313,7 @@ function R.swells(rig, k) return rig.kind == "wild" and not rig.at.c1 or rig.kin
 --- Teile, die in der Ruhe stehen bleiben: { [Nummer] = true }. Wer schwebt, nimmt seine Beine mit
 function R.roots(rig)
   if not rig.roots then
-    local hover = rig.style.walk == "float"
+    local hover = rig.style.walk == "float" or rig.style.hov
     if rig.kind == "man" and rig.at.wingR and rig.at.legR then
       soles(rig)
       hover = hover or rig.ground > 0.15
@@ -1297,7 +1338,7 @@ function R.finish(rig, o, t, sign)
       local n = q.name
       if n == "wingR" or n == "wingL" then
         -- in Ruhe ein gemächlicher Schlag, im Flug ein kräftiger. Beide Takte laufen immer weiter, überblendet wird der Ausschlag
-        local a = (1 - flying) * (10 * beat(5, t) + 3 * beat(2, t, 1)) + 30 * flying * sin(t * 2 * pi * 2.95) + (o.wings or 0)
+        local a = (1 - flying) * (rig.style.hov and 15 * clamp(1 - (o.low or 0)) * beat(6, t) + 3 * beat(2, t, 1) or 10 * beat(5, t) + 3 * beat(2, t, 1)) + 30 * flying * sin(t * 2 * pi * 2.95) + (o.wings or 0)
         p[n] = axis(-q.dir[3], 0, q.dir[1], a)
       elseif n == "whirl" then p[n] = turn(0, round(2, t))
       elseif n == "tail" and rig.kind == "man" then p[n] = qmul(turn(0, 10 * beat(3, t)), o.tail or ONE)
@@ -1315,7 +1356,10 @@ function R.finish(rig, o, t, sign)
     end
   end
   -- wer schwebt, steht nie ganz still
-  if rig.style.walk == "float" and (o.y or 0) > -0.05 then p.y = (o.y or 0) + 0.028 * beat(3, t)
+  if rig.style.hov and rig.kind ~= "wild" then
+    local up = 1 - (o.low or 0)
+    p.y = (o.y or 0) + rig.style.hov * up + (rig.at.wingR and -0.026 * beat(6, t, 0.9) or 0.028 * beat(3, t)) * clamp(up)
+  elseif rig.style.walk == "float" and (o.y or 0) > -0.05 then p.y = (o.y or 0) + 0.028 * beat(3, t)
   elseif rig.kind == "man" and rig.at.wingR and rig.at.legR and (o.y or 0) > -0.05 then
     -- Geflügelte, deren Füße den Boden nicht berühren, heben sich mit jedem Schlag ein wenig
     soles(rig)

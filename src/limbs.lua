@@ -475,7 +475,7 @@ function Limbs.attach(o, text)
   end
   f = { bodies = bodies, looks = 0, look = 0 }
   if not loosen(f, o) or not form and not probe(nodes[1]) then return Limbs.giveUp() end
-  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = {}, now = {}, mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
+  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = R.home(rig), now = R.home(rig), mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
   asked[guid], figs[guid] = nil, f
   describe(o, found, #rig.parts)
   measureMirror(o)
@@ -502,7 +502,7 @@ function Limbs.mood(f, name, stars, bonds)
   if f.mood == name then return end
   waken(f)
   f.mood, f.loop = name, nil
-  f.home = name == "" and {} or f.kind.stance(f.rig, name)
+  f.home = name == "" and R.home(f.rig) or f.kind.stance(f.rig, name)
   if not f.clip and not f.walking then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.45) end
 end
 
@@ -526,7 +526,7 @@ function Limbs.fall(f, ux, uz, seconds)
   Limbs.play(f, keys, seconds)
 end
 function Limbs.rise(f, seconds)
-  f.down, f.mood, f.home, f.loop = false, "", {}, nil
+  f.down, f.mood, f.home, f.loop = false, "", R.home(f.rig), nil
   Limbs.play(f, { { 0 }, { 1, f.home } }, seconds)
 end
 function Limbs.cheer(f)
@@ -711,7 +711,7 @@ end
 function Limbs.rest()
   for _, f in pairs(figs) do
     f.sign = { stars = 0, bonds = 0 }
-    if f.o ~= nil then pcall(apply, f, {}) end
+    if f.o ~= nil then pcall(apply, f, R.home(f.rig)) end
   end
   figs, asked = {}, {}
 end
@@ -737,12 +737,18 @@ end
 function Limbs.children(own, was, tint)
   if not own.rig or not own.parts then return nil end
   local list, rig = {}, rigOf(own.rig)
-  local ghost = not was and rig.style.ghost
+  local ghost, still = not was and rig.style.ghost, not was and R.still(rig)
   for k, part in ipairs(own.parts) do
     -- durch einen Geist sieht man hindurch, durch seine Waffen etwas weniger
     local p, solid = rig.parts[k], ghost
     if ghost and p and (p.name:match("^tool") or p.name:match("^tip")) then solid = (1 + ghost) / 2 end
     list[k] = childOf(k, part, own, was, tint, solid)
+    -- wer fliegt, hängt von Anfang an in der Luft
+    if still then
+      local q, m, t = still[k], mirror(), list[k].Transform
+      t.posX, t.posY, t.posZ = q.x * m.x, q.y, q.z * m.z
+      t.rotX, t.rotY, t.rotZ = R.euler(q.q, m.x, m.z)
+    end
   end
   return list
 end

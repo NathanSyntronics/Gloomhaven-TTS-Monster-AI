@@ -70,6 +70,8 @@ local PIECES = "mod:"
 local PLATES, GROUND = "+disc", "+"
 -- Das Rot des Mods für Bosse ist so dunkel, dass es auf dem Tisch fast schwarz wirkt
 local BOSS, MOD_BOSS = { 0.88, 0.05, 0.04 }, { 0.525, 0.118, 0.122 }
+-- In Frosthaven Enhanced ist das Gelb der Elite fast orange, auf dem hellen Plättchen wird daraus dasselbe kräftige Gelb wie in Gloomhaven
+local ELITE, MOD_ELITE = { 1, 1, 0 }, { 1, 0.69, 0 }
 local BAR = 1.075 * 0.2    -- Maßstab der Anzeige über den Standees
 -- diese Angaben gehören zur Figur des Mods und ziehen mit um, der Rest beschreibt den Körper
 local OWN = {}
@@ -159,11 +161,24 @@ do
     return byHand, #list > 0 and table.concat(list, "\n") or nil
   end
 
+  local built = {} -- Art -> Eintrag aus diesem Skript
   if KNOWN:sub(1, 1) ~= "@" then
     F.learn(KNOWN, state.own)
     for _, line in pairs(lines) do given[line] = true end
+    for kind, own in pairs(state.own) do built[kind] = own end
   end
   function F.ready() return next(given) ~= nil end
+
+  --- Dieselben Modelle unter anderen Adressen, also hochgeladen oder aus einem älteren Würfel: Skelett und Höhe aus diesem Skript sind neuer.
+  --- Rückgabe: der Eintrag; nil, wenn der Würfel dieses Teil nicht mehr braucht (Fliegende haben keinen Felsen mehr unter sich)
+  function F.modern(kind, own)
+    local mine = built[kind]
+    if kind:sub(1, 1) == "+" then return (mine or not built[kind:sub(2)]) and own or nil end
+    if own and mine and mine.rig and own.rig and mine.rig ~= own.rig and #(mine.parts or {}) == #(own.parts or {}) and (mine.ed or 1) == (own.ed or 1) then
+      own.rig, own.tall, own.id = mine.rig, mine.tall, own.id .. "." .. mine.id
+    end
+    return own
+  end
 end
 
 --- Eigene Figur einer Art, von Hand übernommen (data) oder aus dem Paket (mesh), und unter welchem Namen sie geführt wird. Auch hier gilt eine
@@ -746,6 +761,7 @@ local function exchange(o, kind, look)
   -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
   local bright = look and look.model == "own" and not look.twin and plateOf(ownOf(kind)) ~= nil
   local red = bright and bossRed(old.ColorDiffuse) and BOSS or not bright and near3(old.ColorDiffuse, BOSS) and MOD_BOSS
+  if FH.on() then red = red or bright and near3(old.ColorDiffuse, MOD_ELITE) and ELITE or not bright and near3(old.ColorDiffuse, ELITE) and MOD_ELITE end
   if red then new.ColorDiffuse = { r = red[1], g = red[2], b = red[3] } end
   -- bis sie fertig ist, steht die neue Figur fest an ihrem Platz: so fällt sie auf niemanden
   new.Locked = true
@@ -919,7 +935,9 @@ local function adopt()
   local total = 0
   for _, t in ipairs(list) do
     local kind, guid = t.kind, t.o.getGUID()
-    if boundsOf(t.o, true).y < (kind:sub(1, 1) == GROUND and 0.01 or t.rig and 0.05 or 0.25) then -- bei beweglichen Figuren zählt vielleicht nur das Plättchen
+    if not F.modern(kind, {}) then
+      -- gehört zu einer Fassung, die dieses Teil noch brauchte
+    elseif boundsOf(t.o, true).y < (kind:sub(1, 1) == GROUND and 0.01 or t.rig and 0.05 or 0.25) then -- bei beweglichen Figuren zählt vielleicht nur das Plättchen
       -- lädt noch, oder die Dateien fehlen
       pack.since[guid] = pack.since[guid] or Time.time
       if Time.time - pack.since[guid] > 12 then broken = broken + 1 end
@@ -935,7 +953,7 @@ local function adopt()
           if not own and state.looks[kind] and state.looks[kind].model ~= "standee" then state.looks[kind] = nil end
           local parts, speck = nil, nil
           if t.rig then parts, speck = Limbs.read(t.o, t.rig) end
-          state.own[kind] = { id = idOf(mesh .. image), mesh = mesh, image = image, solid = solid, tall = t.tall, ed = t.ed > 1 and t.ed or nil, rig = parts and t.rig or nil, parts = parts, speck = speck }
+          state.own[kind] = F.modern(kind, { id = idOf(mesh .. image), mesh = mesh, image = image, solid = solid, tall = t.tall, ed = t.ed > 1 and t.ed or nil, rig = parts and t.rig or nil, parts = parts, speck = speck })
           pack.news = Time.time
         end
       end
@@ -1014,7 +1032,10 @@ function F.step()
         try(dress, f.o, f.kind, look)
       end
       -- der Mod hat einem Boss wieder sein dunkles Rot gegeben, zum Beispiel beim Laden
-      if look.model == "own" and not look.twin and plateOf(ownOf(f.kind)) and bossRed(f.o.getColorTint()) then f.o.setColorTint(BOSS) end
+      if look.model == "own" and not look.twin and plateOf(ownOf(f.kind)) then
+        local tint = f.o.getColorTint()
+        if bossRed(tint) then f.o.setColorTint(BOSS) elseif FH.on() and near3(tint, MOD_ELITE) then f.o.setColorTint(ELITE) end
+      end
     end
   end
   waiting = now

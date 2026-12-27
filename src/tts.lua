@@ -1,11 +1,11 @@
 -- ============================================================================
--- ANBINDUNG AN TABLETOP SIMULATOR / GLOOMHAVEN ENHANCED
+-- ANBINDUNG AN TABLETOP SIMULATOR / GLOOMHAVEN ENHANCED UND FROSTHAVEN ENHANCED
 -- ============================================================================
 local VERSION = "@VERSION@"
 local HEX_W = 1.75 * math.sqrt(3) / 2 -- Abstand benachbarter Hexfelder
 local HEX_C = 1.75 * 0.75             -- Abstand der Reihen
 local MIN_Y = 0.5                     -- Figuren, Karten und Geländeteile darunter liegen unter dem Tisch
-local TOP = 1.94                      -- Höhe der Spielfläche auf den Kartenteilen
+local TOP = 1.94                      -- Höhe der Spielfläche auf den Kartenteilen (in Frosthaven Enhanced 1,75)
 
 local WHITE, GREY, GOLD, RED, GREEN, YELLOW = { 1, 1, 1 }, { 0.75, 0.75, 0.75 }, { 1, 0.8, 0.35 }, { 1, 0.35, 0.3 }, { 0.5, 0.9, 0.5 }, { 1, 0.95, 0.2 }
 -- so heißen die Elemente in den Kartendaten; angezeigt werden sie in der eingestellten Sprache
@@ -20,9 +20,15 @@ local TOKEN = {
 -- unsichtbare Zonen und Schriften sind nichts, worunter eine Markierung verschwinden könnte
 local NO_SOLID = {}
 for _, t in ipairs({ "Scripting", "Hand", "Fog", "FogOfWar", "Randomize", "Layout", "3D Text", "Surface" }) do NO_SOLID[t] = true end
+local FH = {}       -- alles, was in Frosthaven Enhanced anders ist (frost.lua)
 --- Klasse, zu der eine Beschwörung gehört
-function D.ownerOf(name) return name == "Bear Companion" and "Beast Tyrant" or D.summonOf[name] end
-local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "Invisible" }
+function D.ownerOf(name)
+  if FH.on() then return D.fh.summonOf[name] end
+  return name == "Bear Companion" and "Beast Tyrant" or D.summonOf[name]
+end
+--- Fähigkeitskarten des Spiels, das gerade auf dem Tisch liegt
+function D.cards(deck) return FH.on() and D.fh.decks[deck] or D.decks[deck] end
+local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "Invisible", "Impair" }
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
@@ -85,6 +91,7 @@ local function hasTag(o, t) return o.hasTag ~= nil and o.hasTag(t) end
 local function allObjects() return getObjects and getObjects() or getAllObjects() end
 local function isContainer(o) return objType(o) == "Bag" or objType(o) == "Infinite" end
 local function isAlly(o)
+  if FH.on() then return FH.ally(o) end
   local c = o.getColorTint()
   return math.abs(c.r - 0.063) < 0.08 and math.abs(c.g - 0.247) < 0.08 and math.abs(c.b - 0.498) < 0.08
 end
@@ -189,9 +196,13 @@ local function near(c, r, g, b)
   return math.abs(c.r - r) < 0.08 and math.abs(c.g - g) < 0.08 and math.abs(c.b - b) < 0.08
 end
 
+--@include frost.lua
+
 --- Statuskarten der Monster: memo -> { name, x, z }
 local function sheetInfo()
   local byMemo = {}
+  -- in Frosthaven Enhanced steht die Art immer im Memo der Figur, und die Karten liegen nicht neben den Statuskarten
+  if FH.on() then return byMemo end
   for _, sheet in ipairs(getObjectsWithTag("MonsterStatSheet")) do
     if sheet.memo and sheet.memo ~= "" then
       local p = sheet.getPosition()
@@ -203,6 +214,7 @@ end
 
 --- Monsterart einer Figur, ohne die laufende Nummer
 local function kindOf(o, sheets)
+  if FH.on() and o.memo and o.memo ~= "" then return o.memo end
   local sheet = o.memo and sheets[o.memo]
   return sheet and sheet.name or trim(o.getName():gsub("%s*%d+$", ""))
 end
@@ -220,7 +232,8 @@ local function readFigure(o, sheets)
   if hasTag(o, "Enemy") then
     fig.monster = true
     fig.type = kindOf(o, sheets)
-    fig.elite = near(o.getColorTint(), 1, 1, 0)
+    fig.elite = near(o.getColorTint(), 1, 1, 0) or FH.on() and FH.elite(o.getColorTint(), o, s)
+    fig.first = FH.on() and FH.first(o.getColorTint())
     fig.team = isAlly(o) and "P" or "M"
     fig.summoned = s.isSummon == true or uiOn(o.UI, "summonIcon") or F.summoned(fig.guid)
     fig.stats = {
@@ -232,10 +245,13 @@ local function readFigure(o, sheets)
       if n == "Target" then fig.stats.target = v or 1
       elseif n == "Pierce" or n == "Push" or n == "Pull" then fig.stats.extra[n] = v or 1
       elseif n == "Advantage" then fig.stats.advantage = true
-      elseif n == "Poison" or n == "Wound" or n == "Muddle" or n == "Immobilize" or n == "Disarm" or n == "Stun" or n == "Curse" then
+      elseif n == "Poison" or n == "Wound" or n == "Muddle" or n == "Immobilize" or n == "Disarm" or n == "Stun" or n == "Curse" or n == "Bane" or n == "Brittle" or n == "Impair" then
         fig.stats.cond[#fig.stats.cond + 1] = n
       end
     end
+    if type(s.notes) == "string" and s.notes:find("Attacks gain Advantage") then fig.stats.advantage = true end
+    -- schwimmt: Wasser ist für dieses Monster normaler Boden, alles andere ein Hindernis
+    fig.swims = FH.on() and fig.type == "Lightning Eel"
     if fig.stats.range < 1 then fig.stats.range = 0 end
   elseif hasTag(o, "Character") or hasTag(o, "Summon") then
     fig.team = "P"
@@ -251,6 +267,10 @@ end
 
 local function tileLetter(o)
   local name = trim(o.getName())
+  if FH.on() then
+    local number = hasTag(o, "Map") and name:match("^(%d%d)%-%a$")
+    return number and D.shapes[number] and number or nil
+  end
   local letter = name:match("^([A-N])%d[abAB]?$")
   if not letter and hasTag(o, "Map") then letter = (" " .. name .. " "):match("[^%a]([A-N])%d[abAB]?[^%w]") end
   return letter and D.shapes[letter] and letter or nil
@@ -259,8 +279,10 @@ end
 -- Schlagwörter, falls ein Geländeteil unter anderem Namen auf dem Tisch liegt
 local TAGGED = { { "Door", "door" }, { "Corridor", "conn" }, { "Obstacle", "obst" }, { "Trap", "trap" }, { "Hazardous Terrain", "hazard" }, { "Difficult Terrain", "diff" } }
 
---- Art eines Geländeteils: obst, trap, hazard, diff, conn, door, wall, none oder nil (kein Geländeteil)
+--- Art eines Geländeteils: obst, trap, hazard, diff, conn, door, wall, none oder nil (kein Geländeteil); in Frosthaven auch ice, token, block.
+--- Zweite Rückgabe: liegt dort Wasser?
 local function terrainOf(o)
+  if FH.on() then return FH.terrain(o) end
   if hasTag(o, "Tile - Start Area") then return "none" end
   local t = D.terrain[trim(o.getName())]
   if t then return t[1] end
@@ -268,6 +290,7 @@ local function terrainOf(o)
 end
 
 local function footprint(lat, o)
+  if FH.on() then return FH.footprint(lat, o) end
   local pos, rot, t = o.getPosition(), o.getRotation(), D.terrain[trim(o.getName())]
   local n = t and t[2]
   if not n then
@@ -297,6 +320,7 @@ local function snapFields(o)
 end
 
 local function isClosedDoor(o)
+  if FH.on() then return FH.closed(o) end
   local b = o.getButtons()
   return b ~= nil and #b > 0
 end
@@ -304,6 +328,7 @@ end
 --- Liest Kartenteile, Gelände und Figuren und baut daraus das Spielbrett für die Regel-Logik.
 local function scan()
   local tiles, extra, objects, unknown = {}, {}, {}, {}
+  if FH.on() then FH.notes(true) end
   for _, o in ipairs(allObjects()) do
     if not isContainer(o) then
       -- Kartenteile ohne Höhenprüfung: der Nullpunkt von L1 bis L3 liegt weit unter oder über der Spielfläche
@@ -404,7 +429,8 @@ local function scan()
   local stats = { tiles = #tiles + #extra, doors = 0, closed = 0 }
   local sheets, figures, others, known = sheetInfo(), {}, {}, {}
   for _, o in ipairs(objects) do
-    local kind = terrainOf(o)
+    local kind, wet = terrainOf(o)
+    if wet and touchesMap(o) then mark(o, function(_, _, _, h) if h then h.water = true end end) end
     if hasTag(o, "Enemy") or hasTag(o, "Character") or hasTag(o, "Summon") or hasTag(o, "Figure") or (not kind and hasTag(o, "Has Stats")) then
       figures[#figures + 1] = o
     elseif kind == "door" and touchesMap(o) then
@@ -421,10 +447,37 @@ local function scan()
       others[#others + 1] = { o = o, kind = kind }
     end
   end
+  -- In Frosthaven verbinden auch Treppen, Wasser und Geröll neben den Kartenteilen Räume miteinander: Was dort genau im Raster liegt, gehört zum Plan
+  local grown = FH.on()
+  while grown do
+    grown = false
+    for _, x in ipairs(others) do
+      if not x.placed and x.kind and x.kind ~= "wall" and x.kind ~= "none" then
+        local p = x.o.getPosition()
+        for _, part in ipairs(parts) do
+          local _, _, err = worldToHex(part.lat, p.x, p.z)
+          if err < 0.12 and touches(part, p) then
+            local list, on = footprint(part.lat, x.o), 0
+            for _, h in ipairs(list) do if part.board.hex[E.key(h[1], h[2])] then on = on + 1 end end
+            x.placed = true
+            if on < #list and (on == 0 or x.kind ~= "obst") then
+              for _, h in ipairs(list) do if not part.board.hex[E.key(h[1], h[2])] then E.addHex(part.board, h[1], h[2], nil, { conn = true }) end end
+              grown = true
+            end
+          end
+        end
+      end
+    end
+  end
   for _, x in ipairs(others) do
     local name = trim(x.o.getName())
     if x.kind == "wall" then
       mark(x.o, function(_, _, _, h) if h then h.blocked = true end end)
+    elseif x.kind == "block" then
+      -- ein Ziel mit Trefferpunkten oder eine Figur des Szenarios: niemand kommt daran vorbei, aber niemand greift es an
+      mark(x.o, function(board, _, _, h)
+        if h and not h.blocked and not board.occ[h.k] then E.addFigure(board, { obj = x.o, guid = x.o.getGUID(), name = name, cond = {}, number = 0, team = "N", k = h.k, still = true }) end
+      end)
     elseif x.kind and x.kind ~= "none" then
       mark(x.o, function(_, _, _, h) if h then h[x.kind] = true end end)
     elseif name:find("^Coin") or name:find("^Treasure Chest") then
@@ -481,7 +534,7 @@ local function A(v, o) return { t = "attack", v = v, o = o or {} } end
 local function H(v, o) return { t = "heal", v = v, o = o or {} } end
 local function X(s) return { t = "text", s = s } end
 
-local CONDITIONS = { "Poison", "Wound", "Muddle", "Immobilize", "Disarm", "Stun", "Curse" }
+local CONDITIONS = { "Poison", "Wound", "Muddle", "Immobilize", "Disarm", "Stun", "Curse", "Bane", "Brittle", "Impair" }
 
 --- Liest den Kartentext des Mods, z. B. "31: Move +0; Attack +0, Range 3" oder "{e.Move}+0; {e.Attack}-1 {area.ett_st}"
 local function parseText(text)
@@ -494,10 +547,12 @@ local function parseText(text)
       local digits = (s:match(word .. "%s*([%+%-]?%s*%d+)") or ""):gsub("%s", "")
       return tonumber(digits)
     end
-    local mv, at, hl = value("move"), value("attack"), value("heal")
-    if mv then list[#list + 1] = M(mv, { jump = s:find("jump") and true or nil }) end
+    -- "Move 2" ohne Vorzeichen steht nur auf den festen Karten mancher Szenarien und meint genau zwei Felder
+    local function exact(word) return s:find(word .. "%s*%d") and true or nil end
+    local mv, at, hl = value("move") or value("jump"), value("attack"), value("heal")
+    if mv then list[#list + 1] = M(mv, { jump = s:find("jump") and true or nil, exact = exact("move") }) end
     if at then
-      local o = {}
+      local o = { exact = exact("attack") }
       local sign, rg = s:match("range%s*([%+%-]?)%s*(%d+)")
       if rg and sign == "" then o.r = tonumber(rg) elseif rg then o.dr = tonumber(sign .. rg) end
       o.t, o.pierce, o.push, o.pull = value("target"), value("pierce"), value("push"), value("pull")
@@ -520,30 +575,40 @@ local function parseText(text)
 end
 
 -- Kurzbeschreibung einer Karte (für Auswahl und Vergleich)
-local function describe(actions, lang)
+local describe = nil
+function describe(actions, lang)
   lang = lang or state.lang
   local function part(key, vars) return textIn(lang, key, vars) end
   local t = {}
   for _, a in ipairs(actions) do
     local v = ((tonumber(a.v) or 0) >= 0 and "+" or "") .. tostring(a.v)
+    if a.o and a.o.exact then v = tostring(a.v) end
     if a.t == "move" then t[#t + 1] = part("c_move", { v = v }) .. (a.o.jump and part("c_jump") or "")
     elseif a.t == "attack" then
-      local s = part("c_attack", { v = v })
+      local s = part("c_attack", { v = a.o.herd and "X" or v })
       if a.o.r then s = s .. part("c_range", { n = a.o.r }) end
+      if a.o.near then s = s .. part("c_near") end
+      if a.o.rn then s = s .. part("c_range", { n = a.o.rn }) .. part("c_normal") end
       if a.o.t then s = s .. part("c_targets", { n = a.o.t }) end
+      if a.o.dt then s = s .. part("c_targets", { n = (a.o.dt > 0 and "+" or "") .. a.o.dt }) end
       if a.o.area then
         local _, cells = a.o.area:gsub("t", "")
         s = s .. part("c_area", { n = cells })
       end
       if a.o.one then s = s .. part("c_one") end
       if a.o.all then s = s .. part(a.o.all == 1 and "c_adjacent" or "c_all") end
+      if a.o.through then s = s .. part("c_through") end
+      if a.o.adv then s = s .. " (" .. part("advantage") .. ")" end
+      if a.o.herd then s = s .. part("c_herd", { kind = a.o.herd }) end
+      if a.o.vs then s = s .. part(a.o.vs == "Wound" and "c_vs_wound" or "c_vs_water") end
       for _, n in ipairs({ "Pierce", "Push", "Pull" }) do if a.o[n:lower()] then s = s .. " " .. n .. " " .. a.o[n:lower()] end end
       if a.o.cond then s = s .. " " .. table.concat(a.o.cond, " ") end
       if a.o.only then s = s .. part(a.o.only == "elite" and "c_elite" or "c_normal") end
       t[#t + 1] = s
     elseif a.t == "heal" then t[#t + 1] = part("c_heal", { v = a.v })
     elseif a.t == "special" then t[#t + 1] = part("c_special", { v = a.v })
-    elseif a.t == "focus" then t[#t + 1] = part("c_focus", { rule = part("focus_" .. a.v) }) .. (a.o.only and part("c_elite") or "")
+    elseif a.t == "focus" then t[#t + 1] = part("c_focus", { rule = part("focus_" .. a.v) .. (a.o.r and part("c_range", { n = a.o.r }) or "") }) .. (a.o.only and part("c_elite") or "")
+    elseif a.t == "grant" then t[#t + 1] = part(a.o.all and "c_grants" or "c_grant", { kind = a.v, n = a.o.r, list = describe(a.list, lang) })
     elseif a.t == "teleport" then t[#t + 1] = part("c_teleport")
     else t[#t + 1] = cardText(a.s, lang) end
   end
@@ -593,6 +658,7 @@ local function similarity(actions, text)
 end
 
 local function deckName(kind)
+  if FH.on() then return FH.deckOf(kind) or kind end
   return D.deckOf[kind] or kind
 end
 
@@ -602,19 +668,26 @@ local ALIAS = { ["Ancient Artilery"] = "Ancient Artillery" }
 --- Alle offen liegenden Fähigkeitskarten: { name, ini, text, shuffle, guid, count, rank, x, z }
 --- Von einem offenen Stapel kommen beide Enden in Frage, cardFor() entscheidet, welches die neue Karte ist.
 local function openCards()
-  local list = {}
+  local list, spots = {}, FH.on() and FH.spots()
   local function add(o, name, nick, desc, gm, tags, guid, count, rank)
+    if spots then
+      -- in Frosthaven trägt jede Karte einen eigenen Titel, zu welchem Stapel sie gehört, sagt die Matte
+      local p, deck = o.getPosition(), nil
+      for _, m in ipairs(spots) do if (p.x - m.x) ^ 2 + (p.z - m.z) ^ 2 < 1.5 then deck = m.deck end end
+      if not deck then return end
+      name, nick = deck, nil
+    end
     -- in Stapeln steht der Kartenname je nach Spielversion unter name oder nickname
     local found = nil
     for _, n in ipairs({ name or "", nick or "" }) do
       n = trim(n)
       n = ALIAS[n] or n
-      if n ~= "" and (not found or not D.decks[found]) then found = n end
+      if n ~= "" and (not found or not D.cards(found)) then found = n end
     end
     name = found or ""
     -- in den Notizen steht der Kartentext mit Symbolnamen, die Beschreibung ist der Text für die Spieler
     local text = gm ~= nil and gm:match("^%s*%d+") and gm or desc or ""
-    local ini, isAbility = tonumber(text:match("^%s*(%d+)")), D.decks[name] ~= nil
+    local ini, isAbility = tonumber(text:match("^%s*(%d+)")), D.cards(name) ~= nil or spots ~= nil and spots ~= false
     for _, t in ipairs(tags or {}) do if t == "Monster Ability Card" then isAbility = true end end
     if ini and isAbility then
       local p = o.getPosition()
@@ -644,6 +717,14 @@ end
 --- shown = Initiativen dieser Monsterart im Tracker. Rückgabe: Karte mit id, die für eine Runde gleich bleibt
 local function cardFor(kind, cards, sheets, shown)
   local list, total = {}, 0
+  if FH.on() then
+    local deck, fixed = FH.deckOf(kind)
+    if fixed and tonumber(fixed.initiative) then
+      -- manche Szenarien geben einem Monster statt eines Stapels immer dieselbe Aktion
+      return { name = kind, ini = tonumber(fixed.initiative), text = fixed.initiative .. ": " .. tostring(fixed.ability or ""), shuffle = false, count = 1, rank = 4, id = "fixed-" .. kind .. "/1" }
+    end
+    if not deck then return nil end
+  end
   for _, sheet in pairs(sheets) do
     if sheet.name == kind then
       for _, c in ipairs(cards) do
@@ -692,11 +773,13 @@ local function firstValue(actions, kind)
 end
 
 --- Aktionen zu einer Karte. Rückgabe: actions oder nil, mögliche Karten
-local function resolveCard(deck, ini, text, shuffle)
+local function resolveCard(deck, ini, text, shuffle, sum)
   local options, seen, exact = {}, {}, false
+  -- am sichersten ist der genaue Text der Karte
+  for _, c in ipairs(sum and D.cards(deck) or {}) do for _, n in ipairs(c.sums or {}) do if n == sum then return c.actions end end end
   -- das Mischsymbol unterscheidet manche Karten mit gleicher Initiative
-  for _, c in ipairs(D.decks[deck] or {}) do if c.ini == ini and c.shuffle == shuffle then exact = true end end
-  for _, c in ipairs(D.decks[deck] or {}) do
+  for _, c in ipairs(D.cards(deck) or {}) do if c.ini == ini and c.shuffle == shuffle then exact = true end end
+  for _, c in ipairs(D.cards(deck) or {}) do
     if c.ini == ini and (not exact or c.shuffle == shuffle) and not seen[signature(c.actions)] then
       seen[signature(c.actions)] = true
       options[#options + 1] = c.actions
@@ -792,15 +875,16 @@ end
 local function collectGroups()
   local cards, sheets, shown, groups, byKey = openCards(), sheetInfo(), shownInitiatives(), {}, {}
   for _, o in ipairs(getObjectsWithTag("Enemy")) do
-    if o.getPosition().y > MIN_Y and not isContainer(o) then
+    -- manche Szenarien in Frosthaven stellen Monster auf den Plan, die nicht handeln: Zu ihnen gehört kein Kartenstapel
+    if o.getPosition().y > MIN_Y and not isContainer(o) and (not FH.on() or FH.deckOf(kindOf(o, sheets))) then
       local kind, ally = kindOf(o, sheets), isAlly(o)
       local card = cardFor(kind, cards, sheets, shown[kind] or shown[o.memo or ""])
       for i, entry in ipairs(card and entriesOf(card) or { {} }) do
         local key = kind .. (ally and "/ally" or "") .. "/" .. i
         local g = byKey[key]
         if not g then
-          g = { key = key, kind = kind, memo = o.memo or kind, ally = ally, deck = card and D.decks[card.name] and card.name or deckName(kind), ini = entry.ini, text = entry.text or "",
-            card = card and card.id, count = 0, shuffle = card and card.shuffle }
+          g = { key = key, kind = kind, memo = o.memo or kind, ally = ally, deck = card and D.cards(card.name) and card.name or deckName(kind), ini = entry.ini, text = entry.text or "",
+            card = card and card.id, count = 0, shuffle = card and card.shuffle, sum = card and card.text and FH.on() and FH.sum(card.text) or nil }
           local id = key .. tostring(g.card)
           luck[id] = luck[id] or math.random()
           g.luck = luck[id]
@@ -822,6 +906,8 @@ local function collectGroups()
   -- bei gleicher Initiative entscheidet das Los
   table.sort(groups, function(a, b)
     if (a.ini or 999) ~= (b.ini or 999) then return (a.ini or 999) < (b.ini or 999) end
+    -- in Frosthaven handeln Verbündete vor Gegnern derselben Art
+    if FH.on() and a.kind == b.kind and a.ally ~= b.ally then return a.ally end
     if a.luck ~= b.luck then return a.luck < b.luck end
     return a.key < b.key
   end)
@@ -880,14 +966,24 @@ local function noteFigures()
   state.fresh = nil
 end
 
---- Reihenfolge der Figuren in dieser Runde: Name -> Rang (kleiner = früher), Name -> Initiative
+--- Reihenfolge der Figuren in dieser Runde: Name -> Rang (kleiner = früher), Name -> Initiative; dazu, ob Tracker oder Karten der Spieler etwas verraten
 local function turnOrder(names)
   local rank, value = {}, {}
+  -- ist der Tracker leer, zählen die Karten: die der Spieler und die der Monster (die handeln bei gleicher Initiative nach den Spielern)
+  local function withMonsters()
+    local ordered = next(rank) ~= nil
+    for _, g in ipairs(collectGroups()) do if g.ini and not rank[g.kind] then rank[g.kind], value[g.kind] = g.ini + 0.5, g.ini end end
+    return rank, value, ordered
+  end
   -- 1. Tracker: seine Zeilen sind schon nach erster und zweiter Karte sortiert
   for i, r in ipairs(trackerRows()) do
     if r.name ~= "" and not r.hidden and not rank[r.name] then rank[r.name], value[r.name] = i, r.ini end
   end
-  for name in pairs(names) do if rank[name] then return rank, value end end
+  for name in pairs(names) do if rank[name] then return rank, value, true end end
+  if FH.on() then
+    rank, value = FH.played(names)
+    return withMonsters()
+  end
   -- 2. ausgespielte Karten auf der Play Area: "Name (Initiative)", links liegt die führende Karte
   pcall(function()
     local area = nil
@@ -913,7 +1009,7 @@ local function turnOrder(names)
       end
     end
   end)
-  return rank, value
+  return withMonsters()
 end
 
 --- Rang jeder Figur eintragen. Beschwörungen handeln direkt vor ihrer Klasse, in der Reihenfolge ihres Erscheinens.
@@ -925,6 +1021,14 @@ local function applyOrder(figs, rank, value)
       local owner = (f.summon or f.name == "Bear Companion") and D.ownerOf(plain)
       if owner and rank[owner] then r, v = rank[owner] - 0.5 + (f.summon and (state.age[f.guid] or 0) / 10000 or -0.1), value[owner] end
     end
+    if not r and FH.on() and f.monster and D.fh.still[f.type] and not FH.deckOf(f.type) then
+      -- handelt nicht, hat für den Fokus seiner Gegner aber eine Initiative: hinter allen, die davor dran sind
+      r, v = 0, D.fh.still[f.type]
+      for name, n in pairs(value) do if n <= v and rank[name] > r then r = rank[name] end end
+      r = r + 0.5
+    end
+    -- innerhalb einer Gruppe handelt die Elite zuerst, dann geht es nach der Nummer
+    if r and f.monster then r = r + (f.first and 0 or f.elite and 0.05 or 0.1) + math.min(f.number, 40) / 1000 end
     f.ini, f.shown = r, v
     -- völlig gleichrangige Figuren: der Zufall legt für diesen Zug eine Reihenfolge fest, sonst werden die Spieler gefragt
     if r and state.random then f.ini = r + math.random() / 1000000 end
@@ -1112,6 +1216,11 @@ local function record(undo) journal[#journal + 1] = { undo = undo } end
 
 --- Elementmarke auf der Leiste. Rückgabe: Marke, true wenn stark oder schwindend
 local function elementToken(el)
+  if FH.on() then
+    local n = FH.element(TOKEN[el][1])
+    if n then return true, n > 0 end
+    return nil
+  end
   for _, o in ipairs(allObjects()) do
     if trim(o.getName()) == TOKEN[el][1] and not isContainer(o) then
       local p = o.getPosition()
@@ -1121,6 +1230,13 @@ local function elementToken(el)
 end
 
 local function setElement(el, strong)
+  if FH.on() then
+    local name = TOKEN[el][1]
+    local before = FH.element(name)
+    if not before then return end
+    FH.setElement(name, strong and 2 or 0)
+    return record(function() FH.setElement(name, before) end)
+  end
   local o, t = elementToken(el), TOKEN[el]
   if not o then return end
   local before = o.getPosition()
@@ -1138,7 +1254,7 @@ local function payElements(group)
   record(function() group.paid = false end)
   if group.any then group.use[group.any] = true end
   for el, used in pairs(group.use) do
-    if used then
+    if used and TOKEN[el] then
       setElement(el, false)
       say(tx("el_used", { el = tx(el) }), GREEN)
     end
@@ -1161,6 +1277,17 @@ local function resolveText(s, group)
     if EL_OF[w] and not group.use[EL_OF[w]] then return "" end
     return " [mit " .. w .. ": " .. t .. "]"
   end)))
+  -- "Eis oder Erde", "ein beliebiges Element": eines davon, das ist Sache der Spieler oder des Zufalls
+  local one, two = s:match("^Erzeugt (%S+) oder (%S+)$")
+  local list = one and { EL_OF[one], EL_OF[two] } or s == "Erzeugt ein beliebiges Element" and { "fire", "ice", "air", "earth", "light", "dark" }
+  if list then
+    if not group.made then
+      local names = {}
+      for i, el in ipairs(list) do names[i] = tx(el) end
+      group.made = list[decide(list, tx("ask_create", { kind = group.kind }), names) or 1]
+    end
+    s = "Erzeugt " .. ELEMENT[group.made]
+  end
   local made = s:match("^Erzeugt (%S+)$")
   if made and EL_OF[made] then group.create[EL_OF[made]] = true end
   return s
@@ -1170,7 +1297,7 @@ end
 
 -- Was als Zustand auf Karten steht; Curse und Bless sind im Mod Karten für das Modifikatordeck
 local IS_CONDITION = {}
-for _, c in ipairs({ "Poison", "Wound", "Muddle", "Immobilize", "Disarm", "Stun", "Strengthen", "Invisible", "Regenerate", "Curse", "Bless" }) do IS_CONDITION[c] = true end
+for _, c in ipairs({ "Poison", "Wound", "Muddle", "Immobilize", "Disarm", "Stun", "Strengthen", "Invisible", "Regenerate", "Curse", "Bless", "Bane", "Brittle", "Impair", "Ward" }) do IS_CONDITION[c] = true end
 -- Marken des Mods für Werte, die nur in dieser Runde gelten
 local MARK = { shield = "Xtra Shield", retaliate = "Xtra Retaliate", attack = "Xtra Attack" }
 
@@ -1260,6 +1387,7 @@ end
 
 --- Sitzplatzfarbe zu einer Klasse, wie der Mod sie kennt
 local function colorOf(class)
+  if FH.on() then return FH.colorOf(class) end
   for _, color in ipairs({ "Red", "White", "Blue", "Green" }) do
     local ok, name = pcall(function() return Global.call("getClassFromColor", color) end)
     if ok and type(name) == "string" and name ~= "" and class:find(name, 1, true) then return color, name end
@@ -1268,6 +1396,7 @@ end
 
 --- Platz des Nachziehstapels, wie der Mod ihn sucht: die Monster haben einen festen, die Spieler einen auf ihrer Matte
 local function deckSpot(class)
+  if FH.on() then return FH.deckSpot(class) end
   if not class then return { x = -2.04, z = -16.05 } end
   local home, best, near = nil, nil, 9
   for _, o in ipairs(allObjects()) do
@@ -1314,6 +1443,7 @@ end
 
 --- Vorrat des Mods, in den eine Curse- oder Bless-Karte gehört
 local function supplyFor(name)
+  if FH.on() then return getObjectFromGUID(name:find("Bless") and "am.bless" or name:find("Monster") and "am.curse.monster" or "am.curse.player") end
   return getObjectFromGUID(name:find("Bless") and "f96829" or name:find("Monster") and "670e89" or "1802d6")
 end
 
@@ -1328,6 +1458,8 @@ local function deckCard(f, name, n)
     end
   end
   local color, class = nil, nil
+  -- Verbündete haben in Frosthaven ein eigenes Deck, an das ein Skript nicht herankommt
+  if f.monster and f.team == "P" and FH.on() then return nil end
   if not f.monster then
     color, class = colorOf((f.summon or f.name == "Bear Companion") and D.ownerOf(plainName(f)) or f.name)
     if not color then return nil end
@@ -1504,10 +1636,10 @@ local function endRound(idle)
   if any then say(tx("round_end"), GREY) end
 end
 
---- Heilung nach den Regeln: Wound fällt weg; bei Poison entfernt sie nur die Zustände. Rückgabe: Beschreibung
+--- Heilung nach den Regeln: Wound (in Frosthaven auch Bane und Brittle) fällt weg; bei Poison entfernt sie nur die Zustände. Rückgabe: Beschreibung
 local function healFigure(f, n)
   local cure, text = {}, ""
-  for _, c in ipairs({ "Poison", "Wound" }) do if f.cond[c] then cure[c] = f.cond[c] end end
+  for _, c in ipairs({ "Poison", "Wound", "Bane", "Brittle" }) do if f.cond[c] then cure[c] = f.cond[c] end end
   local poisoned, gone = cure.Poison ~= nil, take(f, cure)
   if #gone > 0 then text = tx("removed", { list = table.concat(gone, tx("and")) }) end
   if poisoned then return tx("poisoned") .. text end
@@ -1518,6 +1650,12 @@ end
 
 --- Schaden, den ein Monster ohne Angriff erleidet (Wound, eigene Karte)
 local function hurt(f, n, why)
+  -- Frosthaven: Ward halbiert den nächsten Schaden, Brittle verdoppelt ihn, beide zusammen heben sich auf
+  if state.effects and (f.cond.Ward or f.cond.Brittle) then
+    if not f.cond.Brittle then n = math.floor(n / 2) elseif not f.cond.Ward then n = 2 * n end
+    say(tx("removed_from", { name = f.name, list = table.concat(take(f, { Ward = f.cond.Ward, Brittle = f.cond.Brittle }), ", ") }), GREY)
+    if n == 0 then return end
+  end
   local lost = state.effects and hitPoints(f, -n)
   if not lost then return say(tx("hurt_hand", { name = f.name, n = n, why = why }), GOLD) end
   say(tx("hurt", { name = f.name, n = n, why = why, hp = f.hp, max = f.hpMax or "?" }), GREY)
@@ -1530,6 +1668,11 @@ local function settle()
   pending = nil
   if not p or p.fig.obj == nil then return end
   journal = p.journal
+  if p.bane then
+    take(p.fig, { Bane = 1 })
+    hurt(p.fig, 10, "Bane")
+    if p.fig.dead then return end
+  end
   local gone = take(p.fig, p.list)
   if #gone > 0 then say(tx("expires", { name = p.fig.name, list = table.concat(gone, ", ") }), GREY) end
 end
@@ -1570,6 +1713,7 @@ end
 --- Figur loslassen: sie steht dann wieder normal auf dem Spielfeld. (Frisch aufgebaute Figuren hält der Mod bis zum
 --- ersten Anfassen ohne Schwerkraft fest, das bleibt so.)
 local carry, takeTurn = nil, nil
+local reread = nil -- liest das Spielfeld neu und findet eine Figur darin wieder
 do -- eigener Block: Lua erlaubt nur 200 lokale Namen auf einmal
 
 local function release()
@@ -1746,7 +1890,7 @@ local function applyUse(o, use)
   for _, u in ipairs(o.use or {}) do
     if use[u.el] then
       r.bonus = r.bonus + (u.atk or 0)
-      if u.dr then if r.r then r.r = r.r + u.dr else r.dr = (r.dr or 0) + u.dr end end
+      if u.dr then if r.r then r.r = math.max(1, r.r + u.dr) else r.dr = (r.dr or 0) + u.dr end end
       for _, f in ipairs({ "t", "area", "push", "pull", "pierce", "all" }) do if u[f] then r[f] = u[f] end end
       for _, c in ipairs(u.cond or {}) do r.cond[#r.cond + 1] = c end
       if u.note then r.note = (r.note and r.note .. "; " or "") .. u.note end
@@ -1756,12 +1900,20 @@ local function applyUse(o, use)
 end
 
 --- Aus Karte und Monsterwerten den konkreten Angriff bilden (Reichweite, Ziele, Fläche)
-local function attackSpec(fig, action, use)
+local function attackSpec(fig, action, use, world)
   local o = applyUse(action.o, use)
   local base = fig.stats.range
+  if o.rn and not fig.elite then o.r = o.rn end
   local range = o.r or (base > 0 and math.max(1, base + (o.dr or 0))) or 1
   local ranged = o.r ~= nil or base > 0
-  local spec = { target = math.max(o.t or 1, fig.stats.target), area = o.area, o = o }
+  local spec = { target = math.max(evalStat(o.t or 1, { C = world and world.players or 2 }), fig.stats.target), area = o.area, o = o }
+  if o.dt then spec.target = math.max(1, fig.stats.target + o.dt) end
+  if o.herd then
+    -- Wert und Reichweite richten sich danach, wie viele Tiere dieser Art auf dem Plan sind
+    spec.herd = 0
+    for _, f in ipairs(world and world.board.figs or {}) do if f.type == o.herd and not f.dead then spec.herd = spec.herd + 1 end end
+    range, ranged = spec.herd + 1, true
+  end
   -- "ein Gegner mit allen Angriffen": nur der Fokus zählt, dafür mehrfach
   if o.one then spec.times, spec.target = spec.target, 1 end
   if o.all then
@@ -1771,7 +1923,7 @@ local function attackSpec(fig, action, use)
       ranged = o.all > 1
     end
   end
-  if o.area and E.pattern(o.area).melee then ranged = false end
+  if o.near or o.area and E.pattern(o.area).melee then ranged = false end
   spec.range, spec.ranged = range, ranged
   return spec
 end
@@ -1824,17 +1976,24 @@ end
 local function announceAttack(world, fig, action, spec, focus, option, moved)
   local vars = { C = world.players, X = moved or 0, L = 0 }
   local marker = fig.cond["Xtra Attack"] or 0
-  local value = math.max(0, evalStat(fig.stats.atk, vars) + action.v + (spec.o.bonus or 0) + marker)
+  local value = math.max(0, (spec.herd or (action.o.exact and 0 or evalStat(fig.stats.atk, vars)) + action.v) + (spec.o.bonus or 0) + marker)
   local targets = { focus }
   for _, e in ipairs(option.extras) do targets[#targets + 1] = e end
   local dist = E.rangeFrom(world.board, fig.k)
   local parts = {}
   for _, t in ipairs(targets) do
-    local notes, plus, bad, good = {}, 0, fig.cond.Muddle ~= nil, fig.cond.Strengthen ~= nil or fig.stats.advantage
+    local notes, plus, bad, good = {}, 0, fig.cond.Muddle ~= nil, fig.cond.Strengthen ~= nil or fig.stats.advantage or spec.o.adv
     if spec.ranged and dist[t.k] == 1 then bad = true end
     if t.cond.Poison then
       plus = plus + 1
       notes[#notes + 1] = "+1 Poison"
+    end
+    if spec.o.vs == "Wound" and t.cond.Wound then
+      plus = plus + 2
+      notes[#notes + 1] = "+2 Wound"
+    elseif spec.o.vs == "Wasser" and world.board.hex[t.k] and world.board.hex[t.k].water then
+      plus = plus + 1
+      notes[#notes + 1] = tx("in_water")
     end
     if spec.o.flank then
       local around = E.rangeFrom(world.board, t.k)
@@ -1904,7 +2063,7 @@ local function doHeal(world, fig, action, group)
   local o, value = action.o, action.v
   local note = o.note and resolveText(o.note, group) or ""
   value = value + (tonumber(note:match("%[mit %S+: Heilung (%d+)%]")) or 0)
-  local scope = o.who or note:match("alle Verbündeten in Reichweite %d+") or ""
+  local scope = o.who or note:match("selbst und alle Verbündeten in Reichweite %d+") or note:match("alle Verbündeten in Reichweite %d+") or ""
   local list, drawn = {}, 0
   if o.self then
     list = { fig }
@@ -1952,17 +2111,23 @@ local function doHeal(world, fig, action, group)
   for _, f in ipairs(list) do
     say(tx("heal_done", { name = fig.name, who = f.name, n = value, result = healFigure(f, value), tie = tie }), GREEN)
   end
-  if note:find("Regenerate") then say("   Regenerate" .. spread(list, { "Regenerate" }), GREEN) end
+  for c in note:gmatch("%+ (%a+)") do if IS_CONDITION[c] then say("   " .. c .. ": " .. listNames(list) .. spread(list, { c }), GREEN) end end
   return false
 end
 
---- Fokus nach der eigenen Regel einer Karte; nil, wenn sie sich nicht anwenden lässt
-local function specialFocus(fig, ctx, rule)
-  local best, list, names = nil, {}, {}
+--- Fokus nach der eigenen Regel einer Karte; nil, wenn sie sich nicht anwenden lässt. here = das Monster bleibt stehen, also zählt nur, wen es von hier trifft
+local function specialFocus(fig, ctx, action, here)
+  local best, list, names, rule = nil, {}, {}, action.v
   for i, e in ipairs(ctx.enemies) do
     names[i] = e.name
     local value = nil
-    if rule == "ini" then value = e.ini elseif e.hp and E.reachable(ctx, e) then value = rule == "low" and -e.hp or e.hp end
+    if rule == "ini" then value = e.ini
+    elseif rule == "far" then
+      -- der am weitesten entfernte Gegner, manchmal nur bis zu einer bestimmten Reichweite. Wer sich bewegt, misst den Weg bis zu einem sicheren
+      -- Feld, von dem aus er angreifen kann, und erst bei gleich langem Weg die Entfernung
+      local cost, dist = ctx.rank[e].cost, ctx.rank[e].dist
+      if E.reachable(ctx, e) and dist <= (action.o.r or 99) and (not here or E.option(ctx, fig.k, e, true)) then value = here and dist or (cost < 1000 and 1000000 or 0) + cost % 1000 * 1000 + dist end
+    elseif e.hp and E.reachable(ctx, e) then value = rule == "low" and -e.hp or e.hp end
     if value and (not best or value > best) then best, list = value, { e } elseif value and value == best then list[#list + 1] = e end
   end
   if #list == 0 then
@@ -2005,22 +2170,24 @@ function takeTurn(world, fig, group, force)
   lastMove = { fig = fig, pos = force and force.pos or fig.obj.getPosition(), start = fig.k, alternatives = {}, picks = {}, group = group, lat = world.lat, journal = journal,
     facing = force and force.facing or fig.obj.getRotation().y, onTop = board.hex[fig.k] and board.hex[fig.k].obst }
 
-  local brought = {} -- diese Zustände laufen mit dem Ende dieses Zugs aus
-  for _, c in ipairs(END_OF_TURN) do if fig.cond[c] then brought[c] = fig.cond[c] end end
+  local brought, guest = {}, group.guest -- diese Zustände laufen mit dem Ende dieses Zugs aus. guest = handelt nur im Zug eines anderen Monsters mit
+  for _, c in ipairs(END_OF_TURN) do if fig.cond[c] and not guest then brought[c] = fig.cond[c] end end
+  brought.Bane = not guest and fig.cond.Bane or nil
   local function finish(result)
-    local list, names = {}, {}
+    local list, names, bane = {}, {}, brought.Bane ~= nil and fig.cond.Bane ~= nil and not (fig.renewed or {}).Bane
     for _, c in ipairs(END_OF_TURN) do
       if brought[c] and not (fig.renewed or {})[c] then list[c], names[#names + 1] = brought[c], c end
     end
-    if #names > 0 and state.effects then pending = { fig = fig, list = list, journal = journal, since = Time.time }
+    if (#names > 0 or bane) and state.effects then pending = { fig = fig, list = list, journal = journal, since = Time.time, bane = bane }
     elseif #names > 0 then say(tx("end_remove", { list = table.concat(names, ", ") }), GREY) end
+    if bane and not state.effects then say(tx("hurt_hand", { name = fig.name, n = 10, why = "Bane" }), GOLD) end
     return result
   end
 
-  if fig.cond.Regenerate then
+  if fig.cond.Regenerate and not guest then
     if state.effects then say(tx("regenerates", { name = fig.name, result = healFigure(fig, 1) }), GREEN) else say(tx("regenerate_hand", { name = fig.name }), GREY) end
   end
-  if fig.cond.Wound then
+  if fig.cond.Wound and not guest then
     hurt(fig, 1, "Wound")
     lastMove.skipped = fig.dead
     if fig.dead then return true end
@@ -2030,8 +2197,33 @@ function takeTurn(world, fig, group, force)
     say(tx("stunned", { name = fig.name }), GREY)
     return finish(false)
   end
+  for _, a in ipairs(guest and {} or actions) do
+    if a.t == "text" and a.s:find("^Formwechsel") then
+      if fig.first then
+        -- ein benanntes Monster hat eigene Werte, die nur der Mod kennt
+        broadcastToAll(tx("form_hand", { name = fig.name }), GOLD)
+      else
+        -- jede Figur wechselt zu Beginn ihres eigenen Zugs, die Reihenfolge der Gruppe bleibt. Alles Weitere macht sie schon in der neuen Form
+        local o = fig.obj
+        local back = FH.switch(o)
+        record(back)
+        waitFor(0.5)
+        local now, part = reread(fig.guid)
+        if now then
+          fig, world, board = now, part, part.board
+          lastMove.fig, lastMove.lat, lastMove.start = fig, world.lat, fig.k
+        end
+        say(tx(fig.elite and "form_elite" or "form_normal", { name = fig.name }), GREEN)
+      end
+    end
+  end
 
   local hasAttack, moveMode = false, nil
+  if fig.swims then
+    local water = false
+    for _, h in pairs(board.hex) do if h.water then water = true end end
+    if water then for _, h in pairs(board.hex) do h.obst, h.diff = h.obst or not h.water, not h.water and h.diff or nil end end
+  end
   for _, a in ipairs(actions) do
     if a.t == "attack" and usable(fig, a) then hasAttack = true end
     if a.t == "move" and not moveMode then moveMode = fig.stats.fly and "fly" or (a.o.jump or fig.stats.jump) and "jump" or "walk" end
@@ -2043,7 +2235,7 @@ function takeTurn(world, fig, group, force)
     if fig.cond.Disarm then return nil end
     for i = from, #actions do
       local a = actions[i]
-      if a.t == "attack" and usable(fig, a) and (not a.o.needs or group.use[a.o.needs]) then return attackSpec(fig, a, group.use) end
+      if a.t == "attack" and usable(fig, a) and (not a.o.needs or group.use[a.o.needs]) then return attackSpec(fig, a, group.use, world) end
     end
   end
 
@@ -2051,12 +2243,17 @@ function takeTurn(world, fig, group, force)
   local first = nextAttack(1)
   local ctx = E.focus(board, fig, moveMode, first)
   pause()
-  local rule, special = nil, nil
-  for _, a in ipairs(actions) do if a.t == "focus" and usable(fig, a) then rule = a.v end end
+  local rule, special, mobile = nil, nil, false
+  for _, a in ipairs(actions) do if a.t == "move" and usable(fig, a) and not fig.cond.Immobilize and (a.o.exact or evalStat(fig.stats.move, {}) > 0) then mobile = true end end
+  for _, a in ipairs(actions) do
+    -- steht die Regel erst hinter der Bewegung, gilt sie auch erst danach
+    if a.t == "move" or a.t == "attack" then break end
+    if a.t == "focus" and usable(fig, a) then rule = a end
+  end
   if force and force.focus then
     for _, f in ipairs(ctx.enemies) do if f.guid == force.focus then special = f end end
   end
-  if not special and rule then special = specialFocus(fig, ctx, rule) end
+  if not special and rule then special = specialFocus(fig, ctx, rule, not mobile) end
   if cancelled then return false end
   if special then
     ctx = E.focus(board, fig, moveMode, first, special)
@@ -2090,7 +2287,7 @@ function takeTurn(world, fig, group, force)
   local focus = ctx.focus
   lastMove.focus = focus
 
-  local handsOn, moved, silent, rank, victim, struck = false, 0, false, ctx.rank, nil, false
+  local handsOn, moved, silent, rank, victim, struck, walked = false, 0, false, ctx.rank, nil, false, {}
 
   --- Von gleichwertigen Feldern eines auslosen, die Spieler wählen lassen oder das vorgegebene nehmen; merkt sich die Auswahl
   --- für "Anderes Feld". Rückgabe: Feld oder nil bei Abbruch
@@ -2112,7 +2309,25 @@ function takeTurn(world, fig, group, force)
   local function affected(text)
     if text:find("%(selbst%)") then return { fig } end
     local list = {}
-    local reach = text:find("angrenzende[nr] Gegner") and 1 or tonumber(text:match("[Aa]lle Gegner in Reichweite (%d+)"))
+    if text:find("neben dem neuen Hindernis") then return nil end
+    if text:find("an das Ziel angrenzen,") then
+      if not victim then return nil end
+      local dist = E.rangeFrom(board, victim.k)
+      for _, f in ipairs(board.figs) do
+        if f ~= victim and not f.dead and f.team ~= "N" and dist[f.k] == 1 and (f.team ~= fig.team or text:find("^Alle Figuren")) then list[#list + 1] = f end
+      end
+      return list
+    end
+    -- "(alle Piranha Pig in Reichweite 3)": eine bestimmte Art der eigenen Seite
+    local kind, far = text:match("%(alle (%u[%a ]-) in Reichweite (%d+)%)")
+    if kind and kind ~= "Gegner" and kind ~= "Verbündeten" then
+      for _, f in ipairs(alliesNear(world, fig, tonumber(far), true)) do if f.type == kind then list[#list + 1] = f end end
+      return list
+    end
+    -- "(ein Gegner in Reichweite 2)", "(3 Gegner in Reichweite 2)"
+    local count, within = text:match("%((%w+) Gegner in Reichweite (%d+)%)")
+    count = count == "ein" and 1 or tonumber(count)
+    local reach = text:find("angrenzende[nr] Gegner") and 1 or tonumber(text:match("[Aa]lle Gegner in Reichweite (%d+)") or count and within)
       or text:find("[Aa]lle Gegner in Reichweite") and math.max(1, fig.stats.range) or text:find("[Aa]lle Gegner") and 99
     if reach then
       local dist = E.rangeFrom(board, fig.k)
@@ -2128,13 +2343,14 @@ function takeTurn(world, fig, group, force)
     elseif not reach then
       return nil
     end
-    if #list > 1 and text:find("ein angrenzender Gegner") then
-      -- nur einer: der Fokus, sonst nach der üblichen Reihenfolge
+    if text:find("ein angrenzender Gegner") then count = 1 end
+    if count and #list > count then
+      -- nicht alle: zuerst der Fokus, dann nach der üblichen Reihenfolge
       table.sort(list, function(x, y)
         if x == focus or y == focus then return x == focus and y ~= focus end
         return rank[x] ~= nil and rank[y] ~= nil and E.rankLess(rank[x], rank[y])
       end)
-      list = { list[1] }
+      while #list > count do list[#list] = nil end
     end
     return list
   end
@@ -2143,7 +2359,7 @@ function takeTurn(world, fig, group, force)
   local function conditionsIn(text)
     local list = {}
     for part in ((text:match("^(.-)%s*%(") or text) .. " + "):gmatch("(.-) %+ ") do
-      if IS_CONDITION[part] then list[#list + 1] = part elseif not part:find("^Stoßen %d+$") then return {} end
+      if IS_CONDITION[part] then list[#list + 1] = part elseif not part:find("^Stoßen %d+$") and not part:find("^Ziehen %d+$") then return {} end
     end
     return list
   end
@@ -2151,8 +2367,29 @@ function takeTurn(world, fig, group, force)
   --- Zusatztext der Karte ausführen: Zustände, Marken und Heilung setzt die KI, den Rest sagt sie an.
   --- Wo die Spieler sonst wählen dürften, lost sie ein Feld aus.
   local function tell(text)
+    -- manches gilt nur, wenn das Monster vorher wirklich angegriffen oder sich bewegt hat
+    local after = text:match("^Nach einem Angriff: (.+)$") or text:match("^Nach einer Bewegung: (.+)$")
+    if after then
+      if text:find("^Nach einem Angriff") and not struck or text:find("^Nach einer Bewegung") and moved == 0 then return end
+      text = after
+    end
     text = resolveText(text, group)
-    if not text or text == "" then return end
+    if not text or text == "" or text:find("^Formwechsel") then return end
+    if FH.on() then
+      -- Schaden nach der Szenariostufe ausrechnen
+      for phrase, k in pairs({ ["Schaden wie durch gefährliches Gelände"] = "terrain", ["Schaden wie durch eine Falle"] = "trap" }) do
+        if text:find(phrase, 1, true) then
+          local n = FH.damage(k)
+          if n then text = text:gsub(phrase, n .. " Schaden") end
+        end
+      end
+    end
+    local places = 1
+    if text:find("Anzahl = Trefferpunkte / 5", 1, true) then
+      places = math.min(3, math.floor((fig.hp or 0) / 5))
+      if places == 0 then return end
+      text = text:gsub("^Beschwören: (.-), Anzahl.*$", "Beschwören: " .. places .. " x %1")
+    end
     -- Zusätze, die ein verbrauchtes Element freischaltet, stehen in eckigen Klammern
     local extras, main = {}, text
     main = trim((text:gsub("%s*%[mit %S+: (.-)%]", function(t)
@@ -2184,18 +2421,67 @@ function takeTurn(world, fig, group, force)
       if done ~= "" then say("   " .. cardText(t) .. ": " .. listNames(more) .. done, GREEN) end
     end
     for _, w in ipairs(HANDS_ON) do if main:find(w) and not own and (not state.effects or #conditionsIn(main) == 0 or main:find("Stoßen")) then handsOn = true end end
-    if main:find("^Beschw") or main:find("^Falle") then suggestPlace(world, fig, main, victim) end
+    if (main:find("^Beschw") or main:find("^Falle") or main:find("^Hindernis") or main:find("^Wasser")) and not main:find("mit Wasser") then
+      for _ = 1, places do suggestPlace(world, fig, main, victim) end
+    end
     F.calls(world, fig, main, victim)
     local n = main:match("^Stoßen (%d+)") or main:match("%+ Stoßen (%d+)") or main:match("Stoßen (%d+) %+")
     for _, t in ipairs(extras) do n = t:match("^Stoßen (%d+)") or n end
     if n and list then suggestForced(world, fig, list, tonumber(n), false) end
+    local pulled = main:match("^Ziehen (%d+)")
+    if pulled and list then suggestForced(world, fig, list, tonumber(pulled), true) end
+  end
+
+  --- Ein anderes Monster handelt mit (Abael Herder): Es kommt gleich nach diesem Zug an die Reihe, mit den Aktionen der Karte und seinen eigenen Werten
+  local function grant(a)
+    local near, best = {}, 99
+    local dist = E.rangeFrom(board, fig.k)
+    for _, f in ipairs(alliesNear(world, fig, a.o.r, false)) do
+      if f.type == a.v then
+        if a.o.all then near[#near + 1] = f
+        elseif dist[f.k] < best then near, best = { f }, dist[f.k]
+        elseif dist[f.k] == best then near[#near + 1] = f end
+      end
+    end
+    if #near == 0 then
+      say(tx("grant_none", { name = fig.name, kind = a.v }), GREY)
+      if a.o.none then tell(a.o.none) end
+      return
+    end
+    if #near > 1 and not a.o.all then
+      local names, fields = overHeads(near)
+      local pick = decide(near, tx("ask_grant", { name = fig.name, kind = a.v }), names, fields)
+      if not pick then return end -- abgebrochen
+      near = { near[pick] }
+    end
+    lastMove.extra = lastMove.extra or {}
+    for _, f in ipairs(near) do table.insert(lastMove.extra, { guid = f.guid, name = f.name, elite = f.elite, actions = a.list }) end
+    say(tx("grant_to", { name = fig.name, list = listNames(near) }), GREEN)
   end
 
   for i, a in ipairs(actions) do
     if fig.dead then break end -- an der eigenen Karte gestorben
-    if a.t == "move" and usable(fig, a) then
-      local points = math.max(0, evalStat(fig.stats.move, { C = world.players, L = 0, X = 0 }) + a.v)
-      if evalStat(fig.stats.move, {}) == 0 then points = 0 end
+    if a.t == "text" and a.s == "Sondertext der Statuskarte beachten" and actions[i + 1] then
+      -- hier sind erst die Spieler dran; der Rest des Zugs folgt auf Knopfdruck, mit frisch gelesenem Spielfeld
+      local rest = {}
+      for n = i + 1, #actions do rest[#rest + 1] = actions[n] end
+      lastMove.extra, lastMove.hold = { { guid = fig.guid, name = fig.name, elite = fig.elite, actions = rest } }, true
+      say("   " .. cardText(a.s) .. tx("then_go_on"), GOLD)
+      return finish(true)
+    elseif a.t == "focus" and a ~= rule and usable(fig, a) then
+      local now = E.focus(board, fig, moveMode, nextAttack(i))
+      local other = specialFocus(fig, now, a, true)
+      if cancelled then return false end
+      if other then
+        focus, rank = other, now.rank
+        lastMove.focus = focus
+      end
+    elseif a.t == "grant" then
+      grant(a)
+    elseif a.t == "move" and usable(fig, a) then
+      local points = a.o.exact and a.v or math.max(0, evalStat(fig.stats.move, { C = world.players, L = 0, X = 0 }) + a.v)
+      if evalStat(fig.stats.move, {}) == 0 and not a.o.exact then points = 0 end
+      for _, u in ipairs(points > 0 and a.o.use or {}) do if group.use[u.el] then points = points + (u.mv or 0) end end
       if fig.cond.Immobilize then
         points = 0
         say(tx("immobile", { name = fig.name }), GREY)
@@ -2211,6 +2497,8 @@ function takeTurn(world, fig, group, force)
           plan.k = k
           plan.path = E.route(now, k)
         end
+        local blow = nextAttack(i)
+        if blow and blow.o.through and #plan.path > 0 then plan.path = E.quiet(now, plan.k) end
         if #plan.path > 0 then
           local line = { fig.k }
           for _, k in ipairs(plan.path) do line[#line + 1] = k end
@@ -2218,7 +2506,7 @@ function takeTurn(world, fig, group, force)
           showLines()
           walkTo(world, fig, plan.path, moveMode)
           E.moveFigure(board, fig, plan.k)
-          moved = moved + #plan.path
+          moved, walked = moved + #plan.path, plan.path
           say(tx(#plan.path == 1 and "move_1" or "move_n", { name = fig.name, n = #plan.path, focus = focus.name, tie = tieText(plan.alternatives) }), GREY)
           if plan.traps > 0 then broadcastToAll(tx("trap", { name = fig.name }), GOLD) end
         else
@@ -2245,8 +2533,9 @@ function takeTurn(world, fig, group, force)
         if board.hex[k].trap or board.hex[k].hazard then broadcastToAll(tx("tele_trap", { name = fig.name }), GOLD) end
       end
     elseif a.t == "attack" and usable(fig, a) and not fig.cond.Disarm and (not a.o.needs or group.use[a.o.needs]) then
-      local spec = attackSpec(fig, a, group.use)
-      local target, option = E.targets(board, fig, spec, focus, rank)
+      local spec = attackSpec(fig, a, group.use, world)
+      local target, option = nil, nil
+      if a.o.through then target, option = E.passed(board, fig, walked, focus, rank) else target, option = E.targets(board, fig, spec, focus, rank) end
       if target and focus then
         victim, struck = target, true
         announceAttack(world, fig, a, spec, target, option, moved)
@@ -2283,6 +2572,7 @@ local function sortedMembers(world, group)
     end
   end
   table.sort(list, function(a, b)
+    if a.first ~= b.first then return a.first end -- benannte Monster in Frosthaven
     if a.elite ~= b.elite then return a.elite end
     if a.number ~= b.number then return a.number < b.number end
     return a.guid < b.guid
@@ -2291,7 +2581,7 @@ local function sortedMembers(world, group)
 end
 
 local function prepareActions(group)
-  local actions, options = resolveCard(group.deck, group.ini or -1, group.text or "", group.shuffle == true)
+  local actions, options = resolveCard(group.deck, group.ini or -1, group.text or "", group.shuffle == true, group.sum)
   if not actions then
     -- Karte nicht eindeutig oder nicht gefunden: die Spieler wählen
     local all = options and #options > 0
@@ -2302,7 +2592,7 @@ local function prepareActions(group)
         labels[i] = describe(o)
       end
     else
-      for _, c in ipairs(D.decks[group.deck] or {}) do
+      for _, c in ipairs(D.cards(group.deck) or {}) do
         local label = string.format("%02d", c.ini) .. ": " .. describe(c.actions)
         if not seen[label] then
           seen[label] = true
@@ -2324,7 +2614,7 @@ local function prepareActions(group)
   local list = {}
   for _, a in ipairs(actions) do
     if a.t == "special" then
-      local sp = (D.boss[group.kind] or {})[a.v]
+      local sp = ((FH.on() and D.fh.boss or D.boss)[group.kind] or {})[a.v]
       say(tx("special_now", { kind = group.kind, n = a.v }), GOLD)
       for _, x in ipairs(sp or { X("Spezialaktion " .. a.v .. " laut Statuskarte bitte von Hand ausführen") }) do list[#list + 1] = x end
     else
@@ -2343,14 +2633,14 @@ local function startGroup(group)
   local function note(s)
     for word in s:gmatch("Verbraucht (%S+):") do wants[#wants + 1] = EL_OF[word] end
     for word in s:gmatch("%[mit (%S+):") do wants[#wants + 1] = EL_OF[word] end
-    if s:find("ein beliebiges Element") then any = true end
+    if s:gsub("Erzeugt ein beliebiges Element", ""):find("ein beliebiges Element") then any = true end
   end
   for _, a in ipairs(actions) do
     local o = a.o or {}
     if a.s then note(a.s) end
     if o.note then note(o.note) end
     if o.needs then wants[#wants + 1] = o.needs end
-    for _, u in ipairs(o.use or {}) do wants[#wants + 1] = u.el end
+    for _, u in ipairs(o.use or {}) do if u.el == "wild" then any = true else wants[#wants + 1] = u.el end end
   end
   broadcastToAll((group.ini and string.format("%02d", group.ini) .. " " or "") .. group.kind .. ": " .. describe(actions), GOLD)
   for _, el in ipairs(wants) do
@@ -2377,6 +2667,7 @@ local function startGroup(group)
       local pick = decide(list, tx("ask_element", { kind = group.kind }), names)
       if not pick then return nil end -- abgebrochen
       group.any = list[pick]
+      group.use.wild = true
     else
       say(tx("el_none"), GREY)
     end
@@ -2407,12 +2698,12 @@ local function worldNow()
   -- der Mod kennt die Zahl der Charaktere auch dann noch, wenn einer erschöpft ist
   local known, count = pcall(function() return Global.call("api_scenario_getCharacterCount", {}) end)
   if known and tonumber(count) and tonumber(count) > 0 then players = tonumber(count) end
-  local rank, value = nil, nil
-  if run then rank, value = turnOrder(names) end
+  local rank, value, ordered = nil, nil, nil
+  if run then rank, value, ordered = turnOrder(names) end
   for _, part in ipairs(world.parts) do
     part.players = players
     if rank then
-      part.ordered = next(rank) ~= nil
+      part.ordered = ordered
       applyOrder(part.board.figs, rank, value)
     end
   end
@@ -2441,6 +2732,7 @@ local function findFigure(world, guid)
     for _, f in ipairs(part.board.figs) do if f.guid == guid then return f, part end end
   end
 end
+reread = function(guid) return findFigure(worldNow(), guid) end
 
 --- Einen Zug zurücknehmen: alles, was er verändert hat, und dann die Figur selbst
 local function takeBack(m)
@@ -2613,7 +2905,14 @@ local function playGroup()
     if getObjectFromGUID(entry.guid) ~= nil then
       local fig, world = findFigure(worldNow(), entry.guid)
       if fig and not fig.dead then
-        local handsOn = takeTurn(world, fig, run.group)
+        local group = run.group
+        if entry.actions then
+          -- handelt im Zug eines anderen mit, oder hier geht ein unterbrochener Zug weiter
+          group = {}
+          for k, v in pairs(run.group) do group[k] = v end
+          group.actions, group.guest = entry.actions, true
+        end
+        local handsOn = takeTurn(world, fig, group)
         if cancelled then
           takeBack(lastMove)
           run, lastMove = nil, history[#history]
@@ -2623,6 +2922,14 @@ local function playGroup()
         if not lastMove.skipped then payElements(run.group) end
         run.acted, lastMove.run, lastMove.slot = true, run, run.index
         history[#history + 1] = lastMove
+        if lastMove.extra then
+          local queue, extra = run.queue, lastMove.extra
+          for i, e in ipairs(extra) do table.insert(queue, run.index + i, e) end
+          record(function()
+            for i = #queue, 1, -1 do for _, e in ipairs(extra) do if queue[i] == e then table.remove(queue, i) break end end end
+          end)
+          if lastMove.hold then break end
+        end
         -- "Pause je Monster": nach jeder Figur weiter erst auf Knopfdruck, auch wenn sie nur gezogen ist
         if not state.group and run.queue[run.index + 1] then break end
         waitFor(handsOn and 1.5 or 0.8)
@@ -2856,7 +3163,9 @@ function kiStraighten()
     local world, n, bad, nearest = worldNow(), 0, {}, {}
     if not world then return end
     for i, part in ipairs(world.parts) do
-      for _, f in ipairs(part.board.figs) do
+      local own = {}
+      for _, f in ipairs(part.board.figs) do if not f.still then own[#own + 1] = f end end
+      for _, f in ipairs(own) do
         local p, id = f.obj.getPosition(), i .. "/" .. f.k
         local x, z = hexToWorld(part.lat, E.unkey(f.k))
         f.x, f.z, f.off, f.obst = x, z, math.sqrt((p.x - x) ^ 2 + (p.z - z) ^ 2), part.board.hex[f.k].obst
@@ -2926,7 +3235,7 @@ function kiGrid()
           local h = part.board.hex[k]
           local c = { 0.8, 0.8, 0.8 }
           if h.blocked then c = { 0.2, 0.2, 0.2 } elseif h.obst then c = { 0.2, 0.8, 0.2 } elseif h.trap then c = { 1, 0.2, 0.2 }
-          elseif h.hazard then c = { 1, 0.5, 0.1 } elseif h.diff then c = { 0.6, 0.3, 0.8 } elseif h.conn then c = { 0.3, 0.6, 1 } end
+          elseif h.hazard then c = { 1, 0.5, 0.1 } elseif h.ice then c = { 0.5, 1, 1 } elseif h.diff then c = { 0.6, 0.3, 0.8 } elseif h.conn then c = { 0.3, 0.6, 1 } end
           gridLines[#gridLines + 1] = hexOutline(part.lat, k, c, 0.72, nil, above)
         end
         for _, f in ipairs(part.board.figs) do
@@ -3055,7 +3364,8 @@ local function inherit(old)
   local theirs = ownIn(t)
   for kind, own in pairs(theirs) do
     local mine = state.own[kind]
-    if not mine or own.data or (own.ed or 1) >= (mine.ed or 1) then state.own[kind] = own end
+    own = F.modern(kind, own)
+    if own and (not mine or own.data or (own.ed or 1) >= (mine.ed or 1)) then state.own[kind] = own end
   end
   for kind, look in pairs(type(t.looks) == "table" and t.looks or {}) do
     -- hat eine Art jetzt zum ersten Mal eine eigene Figur, gilt nicht mehr, was für die Figur des Spiels eingestellt war

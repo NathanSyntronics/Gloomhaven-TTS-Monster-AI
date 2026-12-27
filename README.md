@@ -1,18 +1,19 @@
-# Monster AI for Gloomhaven Enhanced
+# Monster AI for Gloomhaven Enhanced and Frosthaven Enhanced
 
-An add-on cube for the mod [Gloomhaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=2891465199) on Tabletop Simulator. You play the characters, the cube plays the monsters: it works out the focus of each monster, moves the figure by the rules, names the targets and sets the conditions. The mod itself stays unchanged.
+An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=2891465199) and [Frosthaven Enhanced](https://steamcommunity.com/sharedfiles/filedetails/?id=3307604810) on Tabletop Simulator. You play the characters, the cube plays the monsters: it works out the focus of each monster, moves the figure by the rules, names the targets and sets the conditions. The mods themselves stay unchanged, and the same cube works in both.
 
-This is an unofficial fan project. You need Tabletop Simulator and the mod, neither is included here.
+This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 1.7. Version 1.3 has been in use in the game, the changes since then have so far only been tried out in a simulation of the game. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 1.8. Versions up to 1.5 have been in use with Gloomhaven Enhanced. The changes since then, among them everything for Frosthaven Enhanced, have so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
 - It reads the table: map tiles, doors, obstacles, traps, hazardous and difficult terrain, monsters, characters and summons.
-- It finds focus, path, destination and targets by the rules of the first edition and its FAQ. That includes ranged attacks, several targets, area attacks, line of sight, flying and jumping.
+- It finds focus, path, destination and targets by the rules and the FAQ of Gloomhaven (first edition) or Frosthaven. That includes ranged attacks, several targets, area attacks, line of sight, flying and jumping.
 - It starts by itself as soon as a monster group is next in the initiative tracker of the mod.
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
+- In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
 - It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
 - It replaces cardboard standees with the animated figures that come with Tabletop Simulator, if you want that.
@@ -20,9 +21,11 @@ This is an unofficial fan project. You need Tabletop Simulator and the mod, neit
 ## What you still do yourselves
 
 - Draw the modifier cards and deal the damage of attacks, traps and hazardous terrain.
-- Move figures that are pushed or pulled, and place traps and summoned monsters. The cube marks the right hexes.
+- Move figures that are pushed or pulled, and place traps, obstacles and summoned monsters. The cube marks the right hexes.
 - Remove killed monsters.
-- Carry out some special actions of bosses. The cube tells you which ones.
+- Apply the special rules of the scenario. The cube does not know them.
+- Carry out some special actions of bosses. The cube tells you which ones. If they come in the middle of a turn, it waits for the green button and then goes on.
+- In Frosthaven: shuffle Bless and Curse for allied monsters into the right deck.
 
 ## Installation
 
@@ -35,7 +38,7 @@ Only the host needs the file.
    - Linux: `~/.local/share/Tabletop Simulator/Saves/Saved Objects`
 
    [Monster-AI.png](Monster-AI.png) is optional. In the same folder, it becomes the picture of the cube in the menu.
-3. Load Gloomhaven Enhanced, then choose Monster-AI under Objects > Saved Objects.
+3. Load Gloomhaven Enhanced or Frosthaven Enhanced, then choose Monster-AI under Objects > Saved Objects.
 4. Put the cube next to the board and lock it with <kbd>L</kbd>.
 
 **Update:** Put the new cube beside the old one. It takes over the settings and starts as soon as you delete the old cube.
@@ -74,6 +77,7 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Versions
 
+- **1.8** (27 December 2026): Works in Frosthaven Enhanced, too: map tiles, terrain, doors, ability cards, elements, new conditions and allied monsters. Checked with a saved game of Gloomhaven Enhanced 1.3.13. Figures with moving limbs can hang in the air if the monster flies.
 - **1.7** (27 December 2026): The same cube again with a new number, for the second half of that set of figures (bosses and summons).
 - **1.6** (27 December 2026): The same cube as 1.5 with a new number. It goes with a new set of figures for our own table, which is not part of this repository.
 - **1.5** (26 December 2026): The cube keeps the summon marker (S) of summoned monsters in versions of the mod before 1.3.11, which lose it when a game is saved. Newly summoned monsters get it by themselves. Fixed: a summoned monster that had been exchanged for a 3D figure could drop a coin in spite of its marker, and a new monster could act in its first round if the game had given it the ID of a defeated one.
@@ -85,14 +89,14 @@ You can also click a group under "Monsters this round" to let it take its turn n
 
 ## Limits
 
-- The cube knows the monsters of Gloomhaven (first edition) and Forgotten Circles, but not those of Jaws of the Lion or Frosthaven.
-- It does not work with the mod Frosthaven Enhanced yet: it does not know the map tiles and ability cards there.
-- It was built with version 1.3.6 of Gloomhaven Enhanced and Tabletop Simulator 2.0. It has not been tested with later versions of the mod, such as 1.3.13.
+- The cube knows the monsters of Gloomhaven (first edition), Forgotten Circles and Frosthaven, but not those of Jaws of the Lion.
+- It was built with Gloomhaven Enhanced 1.3.6, Frosthaven Enhanced 2.5.3 and Tabletop Simulator 2.0, and tried out with a saved game of Gloomhaven Enhanced 1.3.13. Later versions of the mods may change things it relies on.
+- Animated figures: only monsters that also live in Gloomhaven are exchanged in Frosthaven Enhanced. All others keep their standees.
 - Pieces that it does not know are reported in the chat and ignored.
 
 ## Spoilers
 
-This page contains none. The source code and Monster-AI.json do: they name monsters, bosses, summons and locked classes.
+This page contains none. The source code and Monster-AI.json do: they name monsters, bosses, summons and locked classes of both games.
 
 ## Building it yourself
 
@@ -105,13 +109,14 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `src` holds the script of the cube. Most comments are in German.
 - `src/texts.lua` holds all texts. Its first lines explain how to add a language.
 - `tools/panel_xml.py` draws the control panel.
-- `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat.
+- `src/frost.lua` holds what is different in Frosthaven Enhanced.
+- `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.
 
 ## Credits and licence
 
 - The code is free software under the [GNU Affero General Public License](LICENSE), version 3 or later. If you pass it on, changed or not, do so under the same licence and with the source code.
-- The data of the monster ability cards comes from [Gloomhaven Secretariat](https://github.com/Lurkars/gloomhavensecretariat) by Lurkars and contributors (AGPL-3.0-or-later). It was converted in December 2026 and corrected in a few places, see `tools/gen_decks.py`.
+- The data of the monster ability cards comes from [Gloomhaven Secretariat](https://github.com/Lurkars/gloomhavensecretariat) by Lurkars and contributors (AGPL-3.0-or-later). It was converted in December 2026 and corrected in a few places, see `tools/gen_decks.py` and `tools/gen_fh.py`.
 - The control panel shows the font, frames and icons of Gloomhaven Enhanced. They are loaded from the addresses of the mod and are not part of this repository.
-- Gloomhaven, its names and its contents belong to Cephalofair Games. The licence above does not cover them. This project is not affiliated with or endorsed by Cephalofair Games, the authors of the mod or the makers of Tabletop Simulator.
+- Gloomhaven, Frosthaven, their names and their contents belong to Cephalofair Games. The licence above does not cover them. This project is not affiliated with or endorsed by Cephalofair Games, the authors of the mods or the makers of Tabletop Simulator.
