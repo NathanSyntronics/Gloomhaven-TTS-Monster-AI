@@ -32,7 +32,7 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {} }
+  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, icons = {} }
 local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
 local TRAP, LAID = {}, {} -- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
@@ -488,7 +488,7 @@ local function scan()
           h.pieces[#h.pieces + 1] = x.o
         end
       end)
-    elseif name:find("^Coin") or name:find("^Treasure Chest") then
+    elseif name:find("^Coin") or name:find("^Treasure Chest") or TRAP.isLoot(x.o) then
       -- Beute und Schatztruhen: das Feld gilt beim Beschwören nicht als leer
       mark(x.o, function(_, _, _, h) if h then h.token = true end end)
     elseif not x.kind and #name > 2 and hasTag(x.o, "Has Health") and touchesMap(x.o) then
@@ -928,7 +928,7 @@ local restored = false -- Zustand gerade aus einem Spielstand übernommen, passt
 local function dropOldTable()
   if next(state.seen) == nil then return end
   for guid in pairs(state.seen) do if getObjectFromGUID(guid) ~= nil then return end end
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "perched", "summons", "called" }) do state[k] = {} end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "perched", "summons", "called" }) do state[k] = {} end
   state.fresh, state.shown = true, nil
 end
 
@@ -1624,6 +1624,9 @@ local function mark(figs, name, n)
       journal[#journal].mark = true
       state.marks[f.guid] = state.marks[f.guid] or {}
       state.marks[f.guid][name] = (state.marks[f.guid][name] or 0) + gained
+    elseif B.icon(f.obj, name, n) then
+      -- ohne die Erweiterung des Mods gibt es diese Marke nicht: dann steht sie bei den Werten der Figur
+      journal[#journal + 1] = { fig = f, icon = name, n = n }
     else
       failed[#failed + 1] = f.name
     end
@@ -1649,6 +1652,7 @@ local function endRound(idle)
     local o = getObjectFromGUID(guid)
     if o ~= nil and #take({ obj = o, guid = guid, name = o.getName(), cond = {} }, list, true) > 0 then any = true end
   end
+  if B.clear() then any = true end
   if any then say(tx("round_end"), GREY) end
 end
 
@@ -1712,7 +1716,8 @@ local function revert(list, keep)
     elseif j.undo then try(j.undo)
     elseif j.deck then undoCard(j)
     elseif j.fig.obj ~= nil then
-      if j.hp then
+      if j.icon then B.icon(j.fig.obj, j.icon, -j.n)
+      elseif j.hp then
         -- nur die eigene Änderung zurücknehmen; was die Spieler inzwischen eingetragen haben, bleibt
         local value, max = readHp(j.fig.obj)
         if value then pcall(function() j.fig.obj.call("setHp", { value = math.max(0, math.min(max, value - j.hp)), max = max }) end) end
@@ -1858,6 +1863,7 @@ function carry(o, x, z, onTop)
       o.setRotation({ 0, facing, 0 })
       o.setPosition({ x, floor, z })
     end
+    F.shifted(o)
   end
 end
 
@@ -1901,6 +1907,7 @@ local function walkTo(world, fig, path, mode)
     if tilt(o) > 5 or (q.x - last.x) ^ 2 + (q.z - last.z) ^ 2 > 0.04 then
       o.setRotation({ 0, o.getRotation().y, 0 })
       o.setPosition({ last.x, last.y, last.z })
+      F.shifted(o)
     end
   end
 end
@@ -2008,7 +2015,7 @@ end
 --- Angriff ansagen; Modifikatorkarte und Schaden bleiben bei den Spielern
 local function announceAttack(world, fig, action, spec, focus, option, moved)
   local vars = { C = world.players, X = moved or 0, L = 0 }
-  local marker = fig.cond["Xtra Attack"] or 0
+  local marker = (fig.cond["Xtra Attack"] or 0) + ((state.icons[fig.guid] or {})["Xtra Attack"] or 0)
   local value = math.max(0, (spec.herd or (action.o.exact and 0 or evalStat(fig.stats.atk, vars)) + action.v) + (spec.o.bonus or 0) + marker - (fig.less or 0))
   local targets, laid = { focus }, nil
   for _, e in ipairs(option.extras) do targets[#targets + 1] = e end
@@ -2499,6 +2506,11 @@ function takeTurn(world, fig, group, force)
       if part:find("^Vergeltung %d") then value, name = tonumber(part:match("%d+")), MARK.retaliate end
       if part:find("^Alle Verbündeten: %+%d+ Angriff") then value, name = tonumber(part:match("%d+")), MARK.attack end
     end
+    local reach = tonumber(main:match("^Plündern (%d+)"))
+    if reach then
+      if TRAP.loot(world, fig, reach) then handsOn = true end
+      return
+    end
     local list = affected(main)
     if name then
       list = list or { fig }
@@ -2682,6 +2694,18 @@ function takeTurn(world, fig, group, force)
     F.faceTo(fig.obj, p.x, p.z)
   end
   return finish(handsOn)
+end
+
+local turn = takeTurn
+--- Solange ein Monster am Zug ist, setzt der Würfel es nicht zwischendurch ab. Danach auch dann, wenn es sich nur gedreht hat
+function takeTurn(world, fig, group, force)
+  local o = fig.obj
+  local yaw = o ~= nil and o.getRotation().y or 0
+  F.actor(fig.guid)
+  local handsOn = turn(world, fig, group, force)
+  F.actor(nil)
+  if o ~= nil and math.abs((o.getRotation().y - yaw + 540) % 360 - 180) > 1 then F.shifted(o, true) end
+  return handsOn
 end
 
 end
@@ -2870,7 +2894,12 @@ local function goBack(m, quiet)
   local function say(...) if not quiet then loud(...) end end
   if m.fig.obj == nil then return say(tx("undo_gone", { name = m.fig.name }), GOLD) end
   local p = m.fig.obj.getPosition()
-  local function lookBack() if F.is3D(m.fig.obj) and m.facing then F.face(m.fig.obj, m.facing, 0) end end
+  local function lookBack()
+    if F.is3D(m.fig.obj) and m.facing then
+      F.face(m.fig.obj, m.facing, 0)
+      F.shifted(m.fig.obj)
+    end
+  end
   if (p.x - m.pos.x) ^ 2 + (p.z - m.pos.z) ^ 2 < 0.04 then
     lookBack()
     return say(tx("undone_stay", { name = m.fig.name }), GREY)
@@ -3227,7 +3256,10 @@ local function tick()
   try(F.signs)
   try(F.step)
   try(B.tick)
-  if beat % 3 == 1 then try(B.headers) end
+  if beat % 3 == 1 then
+    try(B.headers)
+    try(B.icons)
+  end
   if state.unused and not resting() and #getObjectsWithTag("Character") + #getObjectsWithTag("Enemy") > 0 then state.unused = false end
 end
 
@@ -3285,7 +3317,7 @@ local function nameCube()
   -- das Wichtigste auch per Rechtsklick, falls das Fenster einmal nicht erscheint
   pcall(function()
     self.clearContextMenu()
-    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "bar_menu", "kiBar" }, { "language", "kiLanguage" } }) do
+    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "renew", "kiRenew" }, { "bar_menu", "kiBar" }, { "language", "kiLanguage" } }) do
       local name = m[2]
       self.addContextMenuItem(tx(m[1]), function() _G[name]() end)
     end
@@ -3334,6 +3366,13 @@ function kiStraighten()
     if #bad > 0 then say(tx("straight_bad", { list = table.concat(bad, ", ") }), GOLD) end
     say(tx(n == 0 and "straight_none" or "straight_done", { n = n }), GREY)
   end)
+end
+
+--- Rechtsklick: alle Figuren einmal neu aufbauen
+function kiRenew()
+  if busy or prompt then return end
+  F.renew()
+  say(tx("renew_now"), GREY)
 end
 
 --- Schalter: Standees durch 3D-Figuren ersetzen oder wieder zurücktauschen
@@ -3457,13 +3496,14 @@ local timers = {}
 
 function onDestroy()
   for _, t in ipairs(timers) do Wait.stop(t) end
+  try(F.quiet)
   try(F.freeze)
   try(B.stop)
 end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "icons", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.ready = F.ready() or nil
   t.pins = F.pins()
@@ -3483,7 +3523,7 @@ local function restore(t)
   state.group, state.auto, state.effects, state.random = t.group == true, t.auto ~= false, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "icons" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
   state.unused, state.demo = t.unused == true, t.demo == true

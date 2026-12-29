@@ -203,6 +203,105 @@ function B.headers()
   end
 end
 
+-- ---------------------------------------------------------------- Marken für diese Runde
+
+-- Schild, Vergeltung und Angriffsbonus von Monsterkarten gelten bis zum Ende der Runde. Marken dafür hat der Mod nur mit einer Erweiterung. Ohne sie
+-- zeigt der Würfel den Bonus in der Zeile, in der auch die festen Werte der Figur stehen: dasselbe Bild, daneben "+1".
+local PICTURE = { ["Xtra Shield"] = "Shield", ["Xtra Retaliate"] = "Retaliate", ["Xtra Attack"] = "Attack" }
+local SLOTS, WIDE = 10, 70 -- so viele Plätze hat die Zeile, und so breit rechnet der Mod jeden Eintrag
+local pictures = {}
+
+--- Name des Bildes, unter dem der Mod es kennt
+local function pictureOf(name)
+  if not pictures[name] then
+    local ok, e = pcall(function() return Global.call("api_condition_getEffect", { PICTURE[name] }) end)
+    pictures[name] = ok and type(e) == "table" and type(e.image) == "table" and e.image.name or "Effect-" .. PICTURE[name]
+  end
+  return pictures[name]
+end
+
+--- Zeile einer Figur auf den Stand von state.icons bringen. Rückgabe: steht es da?
+local function draw(o, list)
+  local ui, want, base, shown = o.UI, {}, 0, 0
+  for name, n in pairs(list or {}) do if n > 0 then want[#want + 1] = { pictureOf(name), "+" .. n } end end
+  table.sort(want, function(a, b) return a[1] < b[1] end)
+  -- was dem Mod gehört, steht vorn; die eigenen Einträge erkennt der Würfel am Plus
+  local row, right = {}, true
+  for i = 1, SLOTS do
+    local id = "attack-effect-" .. i
+    local e = { id = id, pic = uiOn(ui, id), val = uiOn(ui, id .. "-value"), image = uiText(ui, id, "image"), text = uiText(ui, id .. "-value", "text") }
+    e.own = e.val and e.text:sub(1, 1) == "+"
+    row[i] = e
+    if (e.pic or e.val) and not e.own then base, shown = i, shown + (e.pic and 1 or 0) + (e.val and 1 or 0) end
+  end
+  local function set(id, k, v) ui.setAttribute(id, k, v) end
+  for i = base + 1, SLOTS do
+    local e, w = row[i], want[i - base]
+    if w then
+      if not e.pic or not e.val or e.image ~= w[1] or e.text ~= w[2] then
+        right = false
+        pcall(function()
+          set(e.id, "image", w[1])
+          set(e.id, "active", "true")
+          set(e.id .. "-value", "text", w[2])
+          set(e.id .. "-value", "active", "true")
+        end)
+      end
+      shown = shown + 2
+    elseif e.own then
+      right = false
+      pcall(function()
+        set(e.id, "active", "false")
+        set(e.id .. "-value", "active", "false")
+        set(e.id .. "-value", "text", "")
+      end)
+    end
+  end
+  if not right then
+    pcall(function()
+      set("attackEffectsPanel", "active", shown > 0 and "true" or "false")
+      set("attackEffectsPanel", "preferredWidth", tostring((shown + 1) * WIDE))
+    end)
+  end
+  return #want == 0 or uiOn(ui, "attack-effect-" .. (base + 1)) and uiOn(ui, "attackEffectsPanel")
+end
+
+--- Bonus an einer Figur um n ändern. Rückgabe: steht er jetzt da?
+function B.icon(o, name, n)
+  if o == nil or not PICTURE[name] then return false end
+  local guid = o.getGUID()
+  local list = state.icons[guid] or {}
+  local before = list[name] or 0
+  list[name] = before + n > 0 and before + n or nil
+  state.icons[guid] = next(list) and list or nil
+  if draw(o, list) then return true end
+  list[name] = before > 0 and before or nil
+  state.icons[guid] = next(list) and list or nil
+  return false
+end
+
+--- Regelmäßig nachsehen: Baut der Mod die Zeile neu auf, fehlen die eigenen Einträge
+function B.icons()
+  for guid, list in pairs(state.icons) do
+    local o = getObjectFromGUID(guid)
+    if o ~= nil and not o.spawning then draw(o, list) end
+  end
+end
+
+--- Runde vorbei: alle wieder wegnehmen. Rückgabe: war etwas da?
+function B.clear()
+  local old, any = state.icons, false
+  state.icons = {}
+  for guid in pairs(old) do
+    local o = getObjectFromGUID(guid)
+    if o ~= nil then
+      draw(o, nil)
+      any = true
+    end
+  end
+  return any
+end
+
 -- ---------------------------------------------------------------- Klicks
 
 function uiModNext() _G.kiNext() end

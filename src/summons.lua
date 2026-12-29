@@ -52,7 +52,7 @@ function F.stayed(guid) lost[guid] = nil end
 
 --- Das nächste Monster aus demselben Beutel bekommt oft die Kennung eines besiegten. Mit ihm hat es sonst nichts gemein
 local function drop(guid)
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.perched, state.summons, seen }) do t[guid] = nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.perched, state.summons, seen }) do t[guid] = nil end
   for _, c in ipairs(state.called) do c.old[guid] = nil end
 end
 local function sweep()

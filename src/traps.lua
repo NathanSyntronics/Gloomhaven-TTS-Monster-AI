@@ -1,5 +1,5 @@
 -- ============================================================================
--- FALLEN UND GEFÄHRLICHES GELÄNDE
+-- FALLEN, GEFÄHRLICHES GELÄNDE UND BEUTE
 -- ============================================================================
 -- Betritt ein Monster ein solches Feld, wirkt es zuerst. Erst danach geht der Zug weiter, falls das Monster dann noch kann.
 do -- eigener Block: Lua erlaubt nur 200 lokale Namen auf einmal
@@ -29,7 +29,20 @@ local function hazard()
   return n and math.floor(n / 2) or nil
 end
 
---- Die ausgelöste Falle kommt vom Plan, "Rückgängig" legt sie wieder hin. Die Figur stand darauf und sinkt um ihre Dicke ab
+--- Steht hier jemand? Dann erst anheben, bevor unter ihm wieder etwas entsteht
+local function lift(p)
+  for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
+    for _, f in ipairs(getObjectsWithTag(tag)) do
+      local q = f.getPosition()
+      if not isContainer(f) and f.held_by_color == nil and math.abs(q.y - p.posY) < 1 and (q.x - p.posX) ^ 2 + (q.z - p.posZ) ^ 2 < 0.75 ^ 2 then
+        f.setPosition({ q.x, q.y + 0.2, q.z })
+        F.shifted(f)
+      end
+    end
+  end
+end
+
+--- Eine ausgelöste Falle oder Beute kommt vom Plan, "Rückgängig" legt sie wieder hin. Die Figur stand darauf und sinkt um ihre Dicke ab
 local function remove(o, stands)
   local p = stands.getPosition()
   local before = groundAt(stands, p.x, p.z, p.y)
@@ -38,6 +51,7 @@ local function remove(o, stands)
   if ok and type(text) == "string" and text ~= "" then data.LuaScriptState = text end
   destroyObject(o)
   journal[#journal + 1] = { own = true, undo = function()
+    if data.Transform then lift(data.Transform) end
     local new = spawnObjectData({ data = data })
     local limit = Time.time + 2
     pause()
@@ -77,13 +91,19 @@ function TRAP.spring(board, fig, list)
       for _, o in ipairs(pieces) do
         if o ~= nil and not fig.dead then
           local effects, names, odd = effectsOf(o), {}, false
+          local bare = #effects == 0
+          if bare then
+            -- von den Spielern gebaut, niemand hat eine Wirkung eingetragen: dann gilt der Fallenschaden der Szenariostufe
+            local n = FH.damage("trap")
+            if n and n > 0 then effects = { { name = "Damage", n = n } } end
+          end
           for i, e in ipairs(effects) do
             names[i] = e.name == "Damage" and tx("damage_n", { n = e.n }) or e.name .. (e.n > 1 and " x" .. e.n or "")
             if e.name ~= "Damage" and not IS_CONDITION[e.name] then odd = true end
           end
           any = any or #effects > 0
           if #effects > 0 and state.effects and not odd then
-            broadcastToAll(tx("trap_on", { name = fig.name, list = table.concat(names, ", ") }), GOLD)
+            broadcastToAll(tx(bare and "trap_level" or "trap_on", { name = fig.name, list = table.concat(names, ", ") }), GOLD)
             remove(o, fig.obj)
             for _, e in ipairs(effects) do
               if fig.dead then break end
@@ -107,6 +127,46 @@ function TRAP.spring(board, fig, list)
     end
   end
   return wait
+end
+
+-- ---------------------------------------------------------------- Beute
+
+--- Münzen (Gloomhaven Enhanced) und Beutemarken (Frosthaven Enhanced), aber keine Schatztruhen und nicht der Vorrat
+function TRAP.isLoot(o)
+  local name = trim(o.getName())
+  return (name:find("^Coin") or name == "Loot Pouch" or hasTag(o, "Loot")) and not name:find("Treasure") and not isContainer(o) or false
+end
+
+--- Das Monster plündert: Alle Beute auf Feldern bis n weit weg kommt vom Plan, Schatztruhen bleiben liegen.
+--- Rückgabe: true, wenn die Spieler sie selbst wegnehmen müssen
+function TRAP.loot(world, fig, n)
+  local list, count, dist = {}, 0, E.rangeFrom(world.board, fig.k)
+  for _, o in ipairs(allObjects()) do
+    if TRAP.isLoot(o) and o.held_by_color == nil then
+      local p = o.getPosition()
+      if p.y > MIN_Y then
+        local q, r, err = worldToHex(world.lat, p.x, p.z)
+        local k = E.key(q, r)
+        if err < 0.95 and world.board.hex[k] and (k == fig.k or dist[k] and dist[k] <= n) then
+          list[#list + 1] = o
+          count = count + math.max(1, tonumber(o.getQuantity and o.getQuantity()) or 1)
+        end
+      end
+    end
+  end
+  if count == 0 then
+    say(tx("loot_none", { name = fig.name }), GREY)
+    return false
+  end
+  local one = count == 1
+  local what = tx(FH.on() and (one and "pouch_1" or "pouch_n") or (one and "coin_1" or "coin_n"), { n = count })
+  if not state.effects then
+    say(tx("loot_hand", { name = fig.name, what = what }), GOLD)
+    return true
+  end
+  say(tx("loot_got", { name = fig.name, what = what }), GREEN)
+  for _, o in ipairs(list) do if o ~= nil then remove(o, fig.obj) end end
+  return false
 end
 
 end

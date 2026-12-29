@@ -13,7 +13,11 @@ local pinned = {}           -- GUID -> { o, n }: Nachbarn, die niemand umstoßen
 local moods, mooded = {}, 0 -- GUID -> gesehene Zustände und wann die nächste kleine Geste fällig ist
 local walking = {}          -- GUID -> diese Figur läuft gerade
 local driving = false       -- werden die Bewegungen schon Bild für Bild weitergestellt?
+local placed = {}           -- GUID -> { o, at }: vom Würfel verschoben und seitdem noch nicht abgesetzt
+local landing = {}          -- GUID -> { o, y, held = gerade festgestellt }: wird gerade abgesetzt
+local watching, acting = false, nil -- läuft der Blick auf placed schon? GUID der Figur, die gerade am Zug ist
 local FAR = 1.9             -- ab diesem Abstand ist ein Angriff ein Fernangriff (Nachbarfelder sind 1,52 entfernt)
+local LIFT, DROP, QUIET = 0.2, 0.04, 0.3 -- so hoch hebt der Würfel eine Figur zum Absetzen an, von hier an fällt sie, und so lange hat sie vorher still gestanden
 local ROUTE = { walk = 0.34, leap = 0.5, stride = 0.55 } -- Sekunden je Feld (steife Figuren hüpfen, bewegliche laufen) und je Sprung
 
 --- fn in jedem Bild rufen, solange sie true zurückgibt
@@ -78,7 +82,7 @@ local function pin(o, spots, radius)
   end
   for guid, f in pairs(list) do
     if pinned[guid] then pinned[guid].n = pinned[guid].n + 1
-    elseif not f.locked then
+    elseif not f.locked or landing[guid] and landing[guid].held then
       f.locked = true
       pinned[guid] = { o = f, n = 1 }
     end
@@ -103,6 +107,151 @@ local function frameTo(o, yaw)
   pcall(function() o.UI.setAttribute("Frame", "rotation", (yaw % 360 - 90) .. " 270 90") end)
 end
 
+-- ---------------------------------------------------------------- Absetzen
+
+-- Tabletop Simulator 2.0 nimmt auf der Leiste über einer Figur (Trefferpunkte, Zustände) keine Klicks mehr an, nachdem ein Skript die Figur Bild für
+-- Bild verschoben hat. Erst wenn das Spiel sie wieder selbst bewegt, geht es weiter, zum Beispiel wenn ein Spieler sie anfasst. Deshalb setzt der
+-- Würfel jede Figur, die er bewegt hat, zum Schluss noch einmal ab wie ein Spieler: Das Spiel hebt sie ein Stück an, senkt sie wieder ab, und das
+-- letzte bisschen fällt sie von selbst.
+
+--- Was sagt das Spiel zu dieser Figur? Nur für die Fehlersuche im Spielstand
+local function vitals(o)
+  local list = {}
+  local function add(name, fn)
+    local ok, v = pcall(fn)
+    list[#list + 1] = name .. " " .. (ok and tostring(v) or "?")
+  end
+  for _, name in ipairs({ "locked", "interactable", "use_gravity", "resting", "spawning" }) do add(name, function() return o[name] end) end
+  add("smooth", function() return o.isSmoothMoving() end)
+  add("ui loading", function() return o.UI.loading end)
+  add("frame", function() return o.UI.getAttribute("Frame", "rotation") end)
+  add("yaw", function() return math.floor(o.getRotation().y * 10 + 0.5) / 10 end)
+  for _, name in ipairs({ "isKinematic", "useGravity", "detectCollisions", "constraints" }) do add(name, function() return o.getComponent("Rigidbody").get(name) end) end
+  pcall(function()
+    for _, c in ipairs(o.getComponents()) do
+      if tostring(c.name):find("Collider") then add(tostring(c.name), function() return tostring(c.get("enabled")) .. "/" .. tostring(c.get("isTrigger")) end) end
+    end
+  end)
+  local text = table.concat(list, ", "):sub(1, 500)
+  -- was hängt an der Figur, außer ihren Modellen? Vielleicht verrät sich hier, was die Leiste sperrt
+  local parts, seen = {}, {}
+  pcall(function()
+    for _, c in ipairs(o.getChildren()) do
+      local t = {}
+      for _, k in ipairs(c.getComponents()) do
+        local name = tostring(k.name)
+        if name == "RectTransform" then
+          local ok, at = pcall(function() local q = k.get("position") return string.format("%.1f/%.1f/%.1f", q.x or q[1], q.y or q[2], q.z or q[3]) end)
+          t[#t + 1] = name .. (ok and " " .. at or "")
+        elseif name ~= "Transform" and not name:find("Mesh") then
+          local ok, on = pcall(function() return k.get("enabled") end)
+          t[#t + 1] = name .. (ok and on ~= nil and " " .. tostring(on) or "")
+        end
+      end
+      local line = tostring(c.name) .. " (" .. table.concat(t, ", ") .. ")"
+      if not seen[line] then seen[line], parts[#parts + 1] = true, line end
+    end
+  end)
+  return text .. " | " .. table.concat(parts, " "):sub(1, 600)
+end
+--- when = "turn" (nach dem Zug), "land" (abgesetzt) oder "hand" (von einem Spieler bewegt)
+local function record(when, o)
+  if not hasTag(o, "Enemy") then return end
+  state.facts.bar = state.facts.bar or {}
+  state.facts.bar[when] = o.getName() .. ": " .. vitals(o)
+end
+
+--- fn rufen, sobald das Spiel mit seiner eigenen Bewegung fertig ist
+local function whenStill(o, fn)
+  local limit = Time.time + 1.5
+  Wait.frames(function()
+    Wait.condition(function() try(fn) end, function() return o == nil or not o.isSmoothMoving() or Time.time > limit end)
+  end, 2)
+end
+
+--- Eine zum Absetzen festgestellte Figur wieder loslassen
+local function release(guid, m)
+  if not m.held then return end
+  m.held = nil
+  if m.o ~= nil then m.o.locked = pinned[guid] ~= nil end
+end
+
+local function land(o)
+  local guid, p, r = o.getGUID(), o.getPosition(), o.getRotation()
+  local mine = { o = o, y = p.y }
+  local function gone() return landing[guid] ~= mine or o == nil or o.held_by_color ~= nil end
+  local function done()
+    if gone() then
+      if landing[guid] == mine then landing[guid] = nil end
+      return
+    end
+    landing[guid] = nil
+    -- ein kleiner Stoß nach unten, damit die Figur nicht im Schlaf hängen bleibt
+    if mine.falls and not o.locked then pcall(function() o.setVelocity({ 0, -0.3, 0 }) end) end
+    -- die Leiste einmal wirklich verändern, sonst überspringt das Spiel es; der Mod richtet sie gleich darauf genau aus
+    pcall(function() o.UI.setAttribute("Frame", "rotation", ((r.y + 0.05) % 360 - 90) .. " 270 90") end)
+    pcall(function() o.call("onRotate") end)
+    Wait.time(function() if o ~= nil and o.held_by_color == nil then try(record, "land", o) end end, 1)
+  end
+  landing[guid] = mine
+  try(record, "turn", o)
+  -- wie beim ersten Anfassen: Bis dahin lässt der Mod eine frisch aufgebaute Figur schweben
+  if hasTag(o, "Soft-Lock") and not state.perched[guid] and not state.down[guid] then
+    o.removeTag("Soft-Lock")
+    o.use_gravity = true
+  end
+  pcall(function()
+    if o.interactable then
+      o.interactable = false
+      o.interactable = true
+    end
+  end)
+  o.setPositionSmooth({ p.x, p.y + LIFT, p.z }, false, true)
+  whenStill(o, function()
+    if gone() then return done() end
+    -- feststellen und wieder loslassen: Damit nimmt das Spiel die Figur neu in seine Physik auf
+    if not o.locked then mine.held, o.locked = true, true end
+    Wait.frames(function()
+      release(guid, mine)
+      if gone() then return done() end
+      mine.falls = o.use_gravity ~= false and not state.perched[guid] and not state.down[guid]
+      o.setPositionSmooth({ p.x, p.y + (mine.falls and DROP or 0), p.z }, false, true)
+      o.setRotationSmooth({ r.x, r.y, r.z }, false, true)
+      whenStill(o, done)
+    end, 2)
+  end)
+end
+
+--- Der Würfel hat diese Figur verschoben: absetzen, sobald sie zur Ruhe gekommen ist. late = nur, wenn sie nicht ohnehin schon wartet
+local function shifted(o, late)
+  if o == nil or late and placed[o.getGUID()] then return end
+  placed[o.getGUID()] = { o = o, at = Time.time }
+  if watching then return end
+  watching = true
+  local function look()
+    local list = {}
+    for guid in pairs(placed) do list[#list + 1] = guid end
+    for _, guid in ipairs(list) do
+      local m = placed[guid]
+      local o = m.o
+      if o == nil or o.held_by_color ~= nil or o.locked and not pinned[guid] and not (landing[guid] and landing[guid].held) then placed[guid] = nil
+      elseif not (playing[guid] or walking[guid] or landing[guid] or pinned[guid] or o == carried or o.spawning or o.isSmoothMoving())
+        -- wer noch am Zug ist, wartet höchstens auf eine Antwort der Spieler
+        and Time.time - m.at > (guid == acting and 1.2 or QUIET) then
+        placed[guid] = nil
+        try(land, o)
+      end
+    end
+    if next(placed) then Wait.time(look, 0.15) else watching = false end
+  end
+  Wait.time(look, 0.15)
+end
+F.shifted = shifted
+--- guid = diese Figur ist jetzt am Zug, nil = niemand mehr
+function F.actor(guid) acting = guid end
+--- Der Würfel kommt gerade vom Tisch: nichts Neues mehr anfangen
+function F.quiet() watching = true end
+
 --- Bewegung beenden. leave = Figur bleibt, wo sie gerade ist (ein Spieler hat sie in der Hand)
 local function finish(guid, leave)
   local m = playing[guid]
@@ -114,6 +263,7 @@ local function finish(guid, leave)
     if not leave then
       pose(m.o, m.base, m.path(1))
       still(m.o)
+      shifted(m.o)
     end
     if not m.keep or leave then m.o.use_gravity = not m.soft end
   end
@@ -150,6 +300,8 @@ local function start(o, what)
   local soft = o.use_gravity == false
   local h = p.y - bottom(o)
   if h < 0 or h > 1.5 then h = 0 end
+  -- wird sie gerade abgesetzt, geht es von ihrem Platz auf dem Boden aus weiter
+  if landing[guid] then p.y, landing[guid] = landing[guid].y, nil end
   o.use_gravity = false
   still(o)
   playing[guid] = { o = o, path = what.path, since = Time.time, time = what.time, keep = what.keep, events = what.events or {}, done = what.done, soft = soft,
@@ -174,7 +326,7 @@ end
 local function lively(o)
   if not state.motion or o == nil or o == carried or not settled(o) then return false end
   local guid = o.getGUID()
-  return not playing[guid] and not walking[guid] and not state.down[guid] and leaning(o) < 5
+  return not playing[guid] and not walking[guid] and not landing[guid] and not state.down[guid] and leaning(o) < 5
 end
 
 -- ---------------------------------------------------------------- Eingebaute Animationen
@@ -300,6 +452,7 @@ function F.walk(o, stops, style)
   if o ~= nil and free then
     still(o)
     if is3D then pcall(function() o.call("onRotate") end) end
+    shifted(o)
   end
   return free
 end
@@ -522,7 +675,7 @@ function F.vanish(o)
   local guid = o.getGUID()
   Limbs.forget(guid)
   if playing[guid] then unpin(playing[guid].pins) end
-  playing[guid], walking[guid], state.air2[guid], state.down[guid], moods[guid] = nil, nil, nil, nil, nil
+  playing[guid], walking[guid], state.air2[guid], state.down[guid], moods[guid], placed[guid], landing[guid] = nil, nil, nil, nil, nil, nil, nil
 end
 
 -- ---------------------------------------------------------------- Zustände
@@ -606,6 +759,7 @@ end
 function F.grabbed(o)
   local guid = o.getGUID()
   finish(guid, true)
+  placed[guid], landing[guid] = nil, nil
   local d = state.down[guid]
   if d and not d.limbs then
     state.down[guid] = nil
@@ -630,6 +784,15 @@ function F.freeze()
     if p.o ~= nil then p.o.locked = false end
     pinned[guid] = nil
   end
+  -- wer gerade abgesetzt wird, kommt ohne den Würfel zu Ende
+  for guid, m in pairs(landing) do
+    release(guid, m)
+    if m.o ~= nil and m.o.held_by_color == nil then
+      local p = m.o.getPosition()
+      m.o.setPositionSmooth({ p.x, m.y, p.z }, false, true)
+    end
+    landing[guid] = nil
+  end
   Limbs.rest()
 end
 
@@ -637,6 +800,7 @@ end
 function F.pins()
   local list = {}
   for guid in pairs(pinned) do list[#list + 1] = guid end
+  for guid, m in pairs(landing) do if m.held and not pinned[guid] then list[#list + 1] = guid end end
   return list
 end
 function F.thaw(pins, air)
@@ -653,5 +817,7 @@ function F.thaw(pins, air)
   end
 end
 
-function F.playing(o) return o ~= nil and playing[o.getGUID()] ~= nil end
+function F.playing(o) return o ~= nil and (playing[o.getGUID()] ~= nil or landing[o.getGUID()] ~= nil) end
+--- Ein Spieler hat die Figur bewegt: festhalten, wie das Spiel sie danach sieht
+function F.byHand(o) Wait.time(function() if o ~= nil and o.held_by_color == nil then try(record, "hand", o) end end, 1.8) end
 F.ended, F.lively = ended, lively

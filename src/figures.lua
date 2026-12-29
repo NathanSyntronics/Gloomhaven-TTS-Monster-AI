@@ -688,7 +688,7 @@ local function relink(guid, new)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
@@ -733,8 +733,9 @@ local function twinOf(own, was, tint, plate)
   return body
 end
 
---- Eine Figur zieht in einen anderen Körper um (look = nil: zurück zum Original). Rückgabe: true, wenn es geklappt hat
-local function exchange(o, kind, look)
+--- Eine Figur zieht in einen anderen Körper um (look = nil: zurück zum Original). again = sie bekommt denselben noch einmal, frisch aufgebaut.
+--- Rückgabe: true, wenn es geklappt hat
+local function exchange(o, kind, look, again)
   local fit = nil
   if look then
     if look.model == "own" then fit = fitOf(kind, look) else fit = measure(look.model) end
@@ -757,12 +758,16 @@ local function exchange(o, kind, look)
     s = scaleOf(look, fit)
     if fit.sole then y = floor + fit.sole * s + 0.02 end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s }
+  elseif again and not notes then
+    for k, v in pairs(old) do new[k] = v end
+    same = true
   elseif notes then
     for k, v in pairs(notes.rest) do new[k] = v end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = notes.scale, scaleY = notes.scale, scaleZ = notes.scale }
   else
     return false
   end
+  renew = renew or again
   for k in pairs(OWN) do new[k] = old[k] end
   -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
   local bright = look and look.model == "own" and not look.twin and plateOf(ownOf(kind)) ~= nil
@@ -782,10 +787,10 @@ local function exchange(o, kind, look)
     -- das Plättchen eines Helden zeigt seine eigenen Farben. Der Grauton des Mods gehört zur Miniatur und wartet in den Notizen
     if look.plate then notes.tint, new.ColorDiffuse = notes.tint or old.ColorDiffuse, { r = 1, g = 1, b = 1 }
     elseif notes.tint then new.ColorDiffuse, notes.tint = notes.tint, nil end
-  elseif notes.tint then
+  elseif notes and notes.tint then
     new.ColorDiffuse = notes.tint
   end
-  new.GMNotes = look and MARKER .. JSON.encode(notes) or notes.gm or ""
+  new.GMNotes = look and MARKER .. JSON.encode(notes) or notes and notes.gm or not notes and old.GMNotes or ""
 
   -- Anzeige des Mods an die neue Größe anpassen
   local bar, extra = "0.2", ""
@@ -802,7 +807,7 @@ local function exchange(o, kind, look)
   local summoned = uiOn(o.UI, "summonIcon") or F.summoned(guid)
   if summoned then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
 
-  local angle = (same or renew) and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes.angle or 180
+  local angle = (same or renew) and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes and notes.angle or 180
   local hovering = hasTag(o, "Soft-Lock")
   Limbs.forget(guid)
   destroyObject(o)
@@ -816,7 +821,7 @@ local function exchange(o, kind, look)
   if not good then
     -- lieber wieder der alte Körper als gar keiner
     old.GMNotes = old.GMNotes or ""
-    made = build(old, { p.x, p.y, p.z }, notes.angle or 180)
+    made = build(old, { p.x, p.y, p.z }, notes and notes.angle or 180)
     if made == nil then
       broadcastToAll(tx("fig_lost", { name = old.Nickname }), RED)
       return false
@@ -1020,6 +1025,10 @@ function F.movable() return Limbs.count(), Limbs.stiff() end
 function F.again() Limbs.again() end
 function F.calm() Limbs.calm() end
 
+local fresh = {} -- GUIDs, die noch einmal neu entstehen sollen, obwohl sie richtig aussehen
+--- Rechtsklick: alle Figuren einmal neu aufbauen, falls das Spiel an einer etwas verschluckt hat
+function F.renew() for _, f in ipairs(figuresOnTable()) do fresh[f.o.getGUID()] = true end end
+
 --- Regelmäßiger Blick auf den Tisch: neue Figuren tauschen, umgestellte neu einkleiden
 function F.step()
   if busy or prompt or resting() then return end
@@ -1034,6 +1043,7 @@ function F.step()
       now[guid] = waiting[guid] or Time.time
       local ok, loaded = pcall(function() return f.o.call("isOnLoadFinished") end)
       if failed[guid] ~= want and Time.time - now[guid] >= 1.5 and ok and loaded and f.o.getDescription() ~= "" then jobs[#jobs + 1] = { guid = guid, kind = f.kind } end
+    elseif fresh[guid] then jobs[#jobs + 1] = { guid = guid, kind = f.kind, again = true }
     elseif look then
       local fit = fitOf(f.kind, look)
       if look.model ~= "own" and fit.method ~= METHOD then
@@ -1068,7 +1078,8 @@ function F.step()
       local o = getObjectFromGUID(j.guid)
       if o ~= nil and settled(o) then
         local name, look = o.getName(), wanted(o, j.kind, notesOf(o))
-        if exchange(o, j.kind, look) then done = done + 1 else
+        fresh[j.guid] = nil
+        if exchange(o, j.kind, look, j.again) then done = done + 1 else
           bad[#bad + 1] = name
           failed[j.guid] = look and look.body or "standee"
         end
@@ -1103,7 +1114,11 @@ local function swing(o, x, z)
   local p = o.getPosition()
   local d = math.max(0.1, math.sqrt((x - p.x) ^ 2 + (z - p.z) ^ 2))
   o.setPositionSmooth({ p.x + (x - p.x) / d * 0.45, p.y + 0.15, p.z + (z - p.z) / d * 0.45 }, false, true)
-  Wait.time(function() if o ~= nil then o.setPositionSmooth({ p.x, p.y, p.z }, false, true) end end, 0.35)
+  Wait.time(function()
+    if o == nil then return end
+    o.setPositionSmooth({ p.x, p.y, p.z }, false, true)
+    F.shifted(o)
+  end, 0.35)
 end
 
 --- Zum Ziel drehen und zuschlagen (nur innerhalb der Coroutine)
@@ -1231,6 +1246,7 @@ function F.pickedUp(o)
 end
 function F.dropped(o)
   local from, limb = F.is3D(o) and lifted[o.getGUID()], Limbs.of(o)
+  F.byHand(o)
   --- Richtung, in die sie danach schaut; nil = sie bleibt, wie sie ist
   local function heading()
     if not from then return nil end
