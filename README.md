@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.3. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.4. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -110,6 +110,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **2.4** (30 December 2026): The cube works exactly like 2.3, so there is no need to update. This version belongs to a new set of figures for our own table, the character classes of Frosthaven. Like all figures, they are not part of this repository.
 - **2.3** (30 December 2026): The rules are the same as in 2.2. The cube can now also replace miniatures that the mod delivers as sealed files, such as those of the six starting classes, with figures that move, on a base in the colour of the class. "Choose figures" brings the original back. Heavy figures swing their arms differently, and a figure may have more than two arms. The figures themselves were made for our own table and are not part of this repository, so without them nothing changes on the table.
 - **2.2** (30 December 2026): One switch, "Autoplay", replaces "Start monsters automatically" and "Pause after each monster". It is off at the start, also after an update. Monsters summon monsters and oozes split without your help. The effect of traps you build can be set with a right-click. Attack bonuses are no longer shown above the figures. The fix of 2.1 for bars that take no clicks was not enough, so there are several remedies now, and the cube finds out which one helps.
 - **2.1** (30 December 2026): In Tabletop Simulator 2.0 the bar above a monster (hit points, conditions) could stop taking clicks after the cube had moved the figure. Now the game itself sets every figure down once more after its turn. New: monsters take coins and loot tokens off the board when they loot, traps without a noted effect deal the trap damage of the scenario level, and shield, retaliate and attack bonuses are shown on the figure even without the extra tokens of the mod.

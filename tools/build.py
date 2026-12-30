@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import panel_xml
 
-VERSION = '2.3'
+VERSION = '2.4'
 
 HEAD = '''-- ============================================================================
 -- MONSTER AI for "Gloomhaven Enhanced" and "Frosthaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
