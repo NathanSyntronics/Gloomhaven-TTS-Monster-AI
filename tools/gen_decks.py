@@ -74,12 +74,21 @@ def who(sub):
 def summon(a):
     v=a.get('valueObject')
     if not v: return 'Beschwören (siehe Karte)'
-    names=[]
+    if a['type']=='spawn' and any('marker' in x for x in v): # they appear on fixed hexes of the scenario
+        two=[(x['marker'],[p for p in(2,3,4) if x['monster'].get('type') or x['monster'].get(f'player{p}')]) for x in v]
+        always=[m for m,p in two if len(p)==3]; late=[(m,p[0]) for m,p in two if len(p)<3]
+        return title(v[0]['monster']['name'])+' erscheint bei '+always[0]+''.join(f", {'mit 4' if p==4 else f'ab {p}'} Helden auch bei {m}" for m,p in late)+' (siehe Szenario)'
+    if all('objective' in x for x in v): # not a monster of its own, its values stand on the stat card
+        return 'Beschwören: '+', '.join(f"{x.get('count',1)} x {title(x['objective']['name'])} (siehe Statuskarte)" for x in v)
+    names=[]; by={}
     for x in v:
-        m=x.get('monster') or x.get('objective') or {}
-        t=m.get('type'); n=title(m.get('name','?'))
-        extra={'normal':' (normal)','elite':' (Elite)'}.get(t,'' if t else ' (Rang je nach Spielerzahl)')
-        names.append(n+extra)
+        m=x.get('monster') or {}; t=m.get('type'); n=title(m.get('name','?')); c=x.get('count',1)
+        if t or not isinstance(c,int): names+=[n+{'normal':' (normal)','elite':' (Elite)'}.get(t,'')]; continue
+        # number and rank for 2, 3 and 4 characters: "n/ne/ee" = one normal, one of each, two elite
+        for p in(2,3,4):
+            r=m.get(f'player{p}')
+            if r: by.setdefault(n,{}).setdefault(p,[]).extend([r[0]]*c)
+    for n,k in by.items(): names.append(n+' (je nach Spielerzahl: '+'/'.join(''.join(sorted(k.get(p,[]),reverse=True)) for p in(2,3,4))+')')
     s='Beschwören: '+', '.join(dict.fromkeys(names))
     for c in a.get('subActions') or []:
         if c['type']=='custom': s+=' '+custom(c['value'])

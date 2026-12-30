@@ -451,11 +451,11 @@ D.fh.deckOf = {
 D.fh.still = { ["City Guard"] = 50 }
 -- Spezialaktionen der Bosse; was dort nicht steht, müssen die Spieler von der Statuskarte ablesen
 D.fh.boss = {
-  ["Algox Stormcaller"] = { { A(-1,{r=5,push=2,t="C"}), X("Beschwören: Wind Demon (Rang je nach Spielerzahl)") }, { X("Sondertext der Statuskarte beachten"), X("Beschwören: Frost Demon (Rang je nach Spielerzahl)") } },
+  ["Algox Stormcaller"] = { { A(-1,{r=5,push=2,t="C"}), X("Beschwören: Wind Demon (je nach Spielerzahl: n/n/e)") }, { X("Sondertext der Statuskarte beachten"), X("Beschwören: Frost Demon (je nach Spielerzahl: n/e/e)") } },
   ["Brother"] = { { X("Sondertext der Statuskarte beachten") }, { X("Sondertext der Statuskarte beachten") } },
   ["Elder Ooze"] = { { M(1), A(-1), X("Sondertext der Statuskarte beachten") }, { F("far"), A(1,{r=8}), X("Stoßen 2 (alle angrenzenden Gegner)") } },
-  ["Fish King Scenario 77"] = { { M(0), A(-1,{all=1,push=2}), X("Beschwören: Piranha Pig (Rang je nach Spielerzahl)") }, { M(0), F("far"), A(0,{r=5,pull=4,cond={"Poison"}}), X("Sondertext der Statuskarte beachten") } },
-  ["Fish King"] = { { M(0), A(-1,{all=1,push=2}), X("Beschwören: Piranha Pig (Rang je nach Spielerzahl)") }, { M(0), F("far"), A(0,{r=5,pull=4,cond={"Poison"}}) } },
+  ["Fish King Scenario 77"] = { { M(0), A(-1,{all=1,push=2}), X("Beschwören: Piranha Pig (je nach Spielerzahl: n/e/e)") }, { M(0), F("far"), A(0,{r=5,pull=4,cond={"Poison"}}), X("Sondertext der Statuskarte beachten") } },
+  ["Fish King"] = { { M(0), A(-1,{all=1,push=2}), X("Beschwören: Piranha Pig (je nach Spielerzahl: n/e/e)") }, { M(0), F("far"), A(0,{r=5,pull=4,cond={"Poison"}}) } },
   ["Fracture of the Deep"] = { { X("Stoßen 1 (alle angrenzenden Gegner)"), X("Sondertext der Statuskarte beachten") }, { M(0), X("Sondertext der Statuskarte beachten"), A(0), X("Sondertext der Statuskarte beachten") } },
   ["Frozen Fist"] = { { M(0), A(1,{cond={"Stun"}}), X("Erzeugt Eis") }, { X("Schild (Wert siehe Statuskarte)"), M(1), A(0,{t=3}) } },
   ["Harbinger of Shadow 1"] = { { M(0), A(-1), X("Beschwören: Black Imp (normal)") }, { X("Sondertext der Statuskarte beachten") } },
@@ -463,9 +463,9 @@ D.fh.boss = {
   ["Harbinger of Shadow"] = { { M(0), A(-1), X("Beschwören: Black Imp (normal)"), X("Sondertext der Statuskarte beachten") }, { M(0), A(1,{cond={"Curse"}}), X("Sondertext der Statuskarte beachten") } },
   ["Hungry Maw"] = { { M(1), A(1,{t=2}), X("Stoßen 2 (alle angrenzenden Gegner)"), X("Erzeugt Eis") }, { X("Schild 1"), M(0), X("Sondertext der Statuskarte beachten"), A(0), X("Sondertext der Statuskarte beachten") } },
   ["Incarnation of Ancestors"] = { { X("Sondertext der Statuskarte beachten") }, { X("Sondertext der Statuskarte beachten") } },
-  ["Lord of Chaos"] = { { X("Beschwören: Chaos Spark, Chaos Spark"), A(-2,{r=5,cond={"Immobilize"},t="C"}) }, { X("Beschwören: Chaos Spark, Chaos Spark"), X("Sondertext der Statuskarte beachten") } },
+  ["Lord of Chaos"] = { { X("Chaos Spark erscheint bei b, mit 4 Helden auch bei a (siehe Szenario)"), A(-2,{r=5,cond={"Immobilize"},t="C"}) }, { X("Chaos Spark erscheint bei a, ab 3 Helden auch bei b (siehe Szenario)"), X("Sondertext der Statuskarte beachten") } },
   ["Orphan"] = { { X("Sondertext der Statuskarte beachten") }, { M(0,{jump=true}), A(0,{r=6,cond={"Brittle"}}) } },
-  ["Prince of Frost"] = { { X("Sondertext der Statuskarte beachten"), X("Beschwören: Snow Imp (Rang je nach Spielerzahl)") }, { X("Sondertext der Statuskarte beachten"), X("Beschwören: Snow Imp (Rang je nach Spielerzahl)") } },
+  ["Prince of Frost"] = { { X("Sondertext der Statuskarte beachten"), X("Beschwören: Snow Imp (je nach Spielerzahl: n/e/e)") }, { X("Sondertext der Statuskarte beachten"), X("Beschwören: Snow Imp (je nach Spielerzahl: n/n/e)") } },
   ["Program Director"] = { { X("Sondertext der Statuskarte beachten"), A(0,{t=2}) }, { X("Sondertext der Statuskarte beachten"), A(-2,{all=1}) } },
   ["Render"] = { { X("Sondertext der Statuskarte beachten"), A(2,{r=5,push=2}) }, { X("Sondertext der Statuskarte beachten"), A(-1,{all=1}), X("Sondertext der Statuskarte beachten") } },
   ["Seeker of the Abyss"] = { { M(0), A(-2), X("Sondertext der Statuskarte beachten") }, { X("Sondertext der Statuskarte beachten") } },

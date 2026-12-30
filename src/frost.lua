@@ -76,6 +76,8 @@ function FH.terrain(o)
   if not hasTag(o, "Terrain") then return nil end
   if hasTag(o, "Start Area") then return "none" end
   local s = decode(o.script_state)
+  -- von Hand aus der Schachtel genommen: Der Mod hält das Teil dann für einen Durchgang, bis jemand seine Art einstellt
+  if (not s or not s.type or s.type == "corridor") and o.getName():find("Trap$") then return "trap" end
   return s and KIND[s.type] or "none", o.getName():find("Water") ~= nil
 end
 

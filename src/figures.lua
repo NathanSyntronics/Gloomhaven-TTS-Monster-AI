@@ -688,7 +688,7 @@ local function relink(guid, new)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
@@ -733,7 +733,8 @@ local function twinOf(own, was, tint, plate)
   return body
 end
 
---- Eine Figur zieht in einen anderen Körper um (look = nil: zurück zum Original). again = sie bekommt denselben noch einmal, frisch aufgebaut.
+--- Eine Figur zieht in einen anderen Körper um (look = nil: zurück zum Original). again = sie bekommt denselben noch einmal, frisch aufgebaut,
+--- "soft": und der neue bleibt danach unberührt
 --- Rückgabe: true, wenn es geklappt hat
 local function exchange(o, kind, look, again)
   local fit = nil
@@ -743,7 +744,8 @@ local function exchange(o, kind, look, again)
     if o == nil then return true end
   end
   local guid, p, notes = o.getGUID(), o.getPosition(), notesOf(o)
-  local old, floor = o.getData(), bottom(o)
+  local limb = Limbs.of(o)
+  local old, floor = o.getData(), limb and p.y - limb.foot or bottom(o)
   -- zwischen einem Original und seinem Zwilling (oder dessen neuer Fassung) ändern sich weder Lage noch Anzeige
   local yaw, same = o.getRotation().y, look and look.twin and (not notes or notes.twin) or not look and notes and notes.twin
   local ok, saved = pcall(function() return o.call("onSave") end)
@@ -775,7 +777,8 @@ local function exchange(o, kind, look, again)
   if FH.on() then red = red or bright and near3(old.ColorDiffuse, MOD_ELITE) and ELITE or not bright and near3(old.ColorDiffuse, ELITE) and MOD_ELITE end
   if red then new.ColorDiffuse = { r = red[1], g = red[2], b = red[3] } end
   -- bis sie fertig ist, steht die neue Figur fest an ihrem Platz: so fällt sie auf niemanden
-  new.Locked = true
+  local soft = again == "soft"
+  new.Locked = not soft or old.Locked == true
 
   -- Notizen für den Rückweg
   if look and not notes then
@@ -831,9 +834,9 @@ local function exchange(o, kind, look, again)
   dressed[guid], turned[guid], gone[guid], bodies[guid], real[guid], minis[guid] = nil, nil, nil, nil, nil, nil
   if summoned then F.signed(made) end
   if good and look then dress(made, kind, look) end
-  stand(made, p.x, made.getPosition().y + floor - bottom(made) + 0.02, p.z)
+  if not soft then stand(made, p.x, made.getPosition().y + floor - bottom(made) + 0.02, p.z) end
   if hovering then made.use_gravity = false end
-  made.setLock(old.Locked == true)
+  if not soft then made.setLock(old.Locked == true) end
   if not good then failed[made.getGUID()] = look and look.body or "standee" end
   if good and look and look.twin then
     -- fehlen die Dateien der Einzelteile auf diesem Rechner, wäre nur das Plättchen zu sehen: dann lieber wieder das Original
@@ -1095,6 +1098,7 @@ end
 
 --@include limbs.lua
 --@include motion.lua
+--@include cure.lua
 
 -- ---------------------------------------------------------------- Angriff und Bewegung
 
@@ -1207,6 +1211,7 @@ function F.watch()
     return
   end
   for _, c in ipairs(changes) do
+    if c.enemy and not busy and c.o ~= nil then try(F.counted, c.o) end
     local x, z = nil, nil
     if not c.enemy and lastMove and lastMove.fig and lastMove.fig.obj ~= nil and Time.time - struckAt < 60 then
       -- wer zuletzt zugeschlagen hat, hat wohl auch getroffen
@@ -1238,6 +1243,7 @@ end
 function F.pickedUp(o)
   touched[o.getGUID()] = true
   F.grabbed(o)
+  F.raisedBy(o)
   if busy or not F.is3D(o) then return end
   local limb = Limbs.of(o)
   if limb then try(Limbs.carry, limb, turned[o.getGUID()] or 0) end
@@ -1247,6 +1253,7 @@ end
 function F.dropped(o)
   local from, limb = F.is3D(o) and lifted[o.getGUID()], Limbs.of(o)
   F.byHand(o)
+  F.putBack(o)
   --- Richtung, in die sie danach schaut; nil = sie bleibt, wie sie ist
   local function heading()
     if not from then return nil end

@@ -205,9 +205,9 @@ end
 
 -- ---------------------------------------------------------------- Marken für diese Runde
 
--- Schild, Vergeltung und Angriffsbonus von Monsterkarten gelten bis zum Ende der Runde. Marken dafür hat der Mod nur mit einer Erweiterung. Ohne sie
--- zeigt der Würfel den Bonus in der Zeile, in der auch die festen Werte der Figur stehen: dasselbe Bild, daneben "+1".
-local PICTURE = { ["Xtra Shield"] = "Shield", ["Xtra Retaliate"] = "Retaliate", ["Xtra Attack"] = "Attack" }
+-- Schild und Vergeltung von Monsterkarten gelten bis zum Ende der Runde. Marken dafür hat der Mod nur mit einer Erweiterung. Ohne sie zeigt der
+-- Würfel den Bonus in der Zeile, in der auch die festen Werte der Figur stehen: dasselbe Bild, daneben "+1".
+local PICTURE = { ["Xtra Shield"] = "Shield", ["Xtra Retaliate"] = "Retaliate" }
 local SLOTS, WIDE = 10, 70 -- so viele Plätze hat die Zeile, und so breit rechnet der Mod jeden Eintrag
 local pictures = {}
 
@@ -223,7 +223,7 @@ end
 --- Zeile einer Figur auf den Stand von state.icons bringen. Rückgabe: steht es da?
 local function draw(o, list)
   local ui, want, base, shown = o.UI, {}, 0, 0
-  for name, n in pairs(list or {}) do if n > 0 then want[#want + 1] = { pictureOf(name), "+" .. n } end end
+  for name, n in pairs(list or {}) do if n > 0 and PICTURE[name] then want[#want + 1] = { pictureOf(name), "+" .. n } end end
   table.sort(want, function(a, b) return a[1] < b[1] end)
   -- was dem Mod gehört, steht vorn; die eigenen Einträge erkennt der Würfel am Plus
   local row, right = {}, true

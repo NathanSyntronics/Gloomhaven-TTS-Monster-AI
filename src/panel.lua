@@ -10,7 +10,7 @@ local TOP_PART, FOOT = 728, 176                 -- Höhe über den Seiten und de
 local BUTTON_COLOR = { go = "#1D3B22", ask = "#4A3515", busy = "#262626" }
 local NORMAL, FADED = "#CDAE88", "#6E5D4B"
 -- Erklärungen in der Hilfezeile
-local HELP = { next = "t_next", undo = "t_undo", other = "t_other", new = "t_new", grid = "t_grid", looks = "t_looks", language = "t_language", auto = "t_auto", step = "t_mode",
+local HELP = { next = "t_next", undo = "t_undo", other = "t_other", new = "t_new", grid = "t_grid", looks = "t_looks", language = "t_language", auto = "t_auto",
   effects = "t_effects", random = "t_random", figures = "t_figures", paper = "t_paper", motion = "t_motion", calm = "t_calm", group = "t_group", more = "t_more", back = "t_back", kind = "t_kind", l_figure = "t_l_figure", l_color = "t_l_color",
   l_size = "t_l_size", l_part = "t_l_part", l_attack = "t_l_attack", l_turn = "t_l_turn", l_mode = "t_l_mode", l_own = "t_l_own", l_reset = "t_l_reset" }
 
@@ -81,7 +81,7 @@ end
 
 local function drawMain()
   put("h_set", tx("h_set"))
-  for id, on in pairs({ auto = state.auto, step = not state.group, effects = state.effects, random = state.random, figures = state.figures, paper = state.paper, motion = state.motion, calm = state.idle }) do
+  for id, on in pairs({ auto = state.auto, effects = state.effects, random = state.random, figures = state.figures, paper = state.paper, motion = state.motion, calm = state.idle }) do
     put(id .. "_t", tx(id == "motion" and on and not state.limbs and "s_motion_whole" or "s_" .. id))
     tick(id, on)
   end
@@ -99,7 +99,7 @@ local function drawMain()
       show("g" .. i .. "_on", over and true or false)
     end
   end
-  return 828 + n * 96
+  return 746 + n * 96
 end
 
 local function drawAsk()

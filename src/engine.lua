@@ -805,13 +805,13 @@ function E.beside(board, fig, target)
 end
 
 --- Leere Nachbarfelder einer Figur, die einem Gegner am nächsten liegen (für Beschwörungen und gelegte Fallen).
---- around: stattdessen alle leeren Nachbarfelder dieses Feldes
-function E.emptyNear(board, fig, around)
+--- around: stattdessen alle leeren Nachbarfelder dieses Feldes, wet: nur Felder mit Wasser
+function E.emptyNear(board, fig, around, wet)
   local best, list = BIG, {}
   for d = 1, 6 do
     local k = (board.geo.nb[around or fig.k] or {})[d]
     local h = k and board.hex[k]
-    if h and not h.blocked and not h.obst and not h.trap and not h.hazard and not h.diff and not h.ice and not h.token and not board.occ[k] then
+    if h and not h.blocked and not h.obst and not h.trap and not h.hazard and not h.ice and not h.token and not board.occ[k] and (wet and h.water or not wet and not h.diff) then
       local dist, near = E.rangeFrom(board, k), BIG - 1
       for _, f in ipairs(around and {} or board.figs) do
         if f.team ~= fig.team and not f.dead and f.team ~= "N" and dist[f.k] and dist[f.k] < near then near = dist[f.k] end

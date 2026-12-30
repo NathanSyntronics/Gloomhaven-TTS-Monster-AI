@@ -4,17 +4,18 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.1. Versions up to 2.0 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new in 2.1 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.2. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new in 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
 - It reads the table: map tiles, doors, obstacles, traps, hazardous and difficult terrain, monsters, characters and summons.
 - It finds focus, path, destination and targets by the rules and the FAQ of Gloomhaven (first edition) or Frosthaven. That includes ranged attacks, several targets, area attacks, line of sight, flying and jumping.
-- It starts by itself as soon as a monster group is next in the initiative tracker of the mod.
+- With "Autoplay" on, it starts by itself as soon as a monster group is next in the initiative tracker of the mod, and goes on until the characters can react: it stops at every attack.
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
-- It springs the traps and hazardous terrain that a monster walks into: damage and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted, for example one you have built yourselves, deals the trap damage of the scenario level.
-- It puts shield, retaliate and attack bonuses from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
+- It springs the traps and hazardous terrain that a monster walks into: damage and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted deals the trap damage of the scenario level. See [Traps with an effect of their own](#traps-with-an-effect-of-their-own).
+- It lets monsters summon other monsters and lets oozes split. It picks the hex by the rules and has the mod set up the figure, with the summon marker and the right hit points. For bosses it knows number and rank for 2, 3 and 4 characters. A summoned monster acts from the next round on.
+- It puts shield and retaliate from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. Attack bonuses are not shown, the cube remembers them and adds them up. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
 - When a monster loots, the coins or loot tokens within its range leave the board. Treasure chests stay.
 - It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
 - In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act.
@@ -27,8 +28,9 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 
 - Draw the modifier cards and deal the damage of attacks.
 - Everything a character does in answer to an attack: shield, retaliate, armour and the like.
-- Put the effect on a trap that you have built, if it does something else than the trap damage of the scenario level.
-- Move figures that are pushed or pulled, and place traps, obstacles and summoned monsters. The cube marks the right hexes.
+- Tell the cube the effect of a trap that you have built, if it does something else than the trap damage of the scenario level.
+- Move figures that are pushed or pulled, and place traps and obstacles. The cube marks the right hexes.
+- Place what a boss summons by rules of its own, and monsters that the scenario text brings into play.
 - Remove killed monsters.
 - Apply the special rules of the scenario. The cube does not know them.
 - Move a monster that a card lets you control. The cube tells you when it is that monster's turn and waits.
@@ -55,7 +57,7 @@ Only the host needs the file.
 
 1. Set up a scenario as usual. Press **Show grid** once and check in the chat and on the board what the cube recognises.
 2. Play the round with the initiative tracker of the mod. After your turn, click your own row in the tracker as usual.
-3. If a monster group is next, it starts by itself. After each monster the cube waits, so that you can draw modifier cards and deal damage. The big green button continues with the next monster. You find it on the cube and in the "Enemy Interface" of the mod (menu at the top right). There it appears about ten seconds after the mod has loaded its pictures.
+3. If a monster group is next, press the big green button. Every press moves one monster, so that you can draw modifier cards and deal damage in between. With "Autoplay" on, the monsters move by themselves and stop at every attack. The green button goes on then. You find it on the cube and in the "Enemy Interface" of the mod (menu at the top right). There it appears about ten seconds after the mod has loaded its pictures.
 4. If the rules leave several equally good options, the cube asks you. Hexes and figures get a number on the map to click, other questions open a small window beside the Enemy Interface.
 
 | Button | What it does |
@@ -68,7 +70,7 @@ Only the host needs the file.
 | Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own |
 | Language | Switches between English and German |
 
-You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, and "Refresh the figures", which builds all figures anew, in case the bar above one of them takes no clicks. "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
+You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, "Refresh the figures", which builds all figures anew, and "Health bar is stuck", see [below](#if-the-bar-above-a-monster-takes-no-clicks). "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
 
 ## Cards that lie on the table
 
@@ -80,12 +82,25 @@ Some cards of the characters change what a monster does in its own turn. The cub
 
 If both halves of a card could stay on the table, the cube asks once per round which one is in play. If a marker only makes sense together with such a card and none lies open, the chat tells you.
 
+## Traps with an effect of their own
+
+The mods note an effect only on traps that they place themselves. For traps that you build, the cube adds entries to the context menu: right-click the trap and choose from the lines that begin with "Trap:". You can add and remove damage, enter the trap damage of the scenario level, switch conditions on and off, and clear everything. The menu stays open, and the chat tells what the trap does now. If something is noted on a trap, exactly that happens. If nothing is noted, it deals the trap damage of the scenario level.
+
+## If the bar above a monster takes no clicks
+
+In Tabletop Simulator 2.0 the bar above a figure (hit points, conditions) can stop taking clicks after a script has moved the figure. This does not happen in the simulation, so the cube has several remedies and finds out for itself which one helps. If a bar is stuck, lift the monster, put it back on the same hex and enter the damage. The cube notices that and uses the next remedy from then on. "Health bar is stuck" in the context menu of the cube does the same at once. The remedies are:
+
+1. The game sets every figure down once more after its turn.
+2. The monsters are carried to their hexes instead of walking.
+3. In addition, every monster gets a new body after its turn.
+
+If none of them helps, the monsters walk again, and the context menu of every monster offers "Hit points -1" and "+1". The keys "Remove Health" and "Add Health" of the mods, which you can set under Game Keys, work at any time.
+
 ## Settings
 
 | Setting | At the start | Meaning |
 | --- | --- | --- |
-| Start monsters automatically | on | A group starts as soon as everyone before it is marked red in the initiative tracker |
-| Pause after each monster | on | The cube waits for the green button after every monster. Off: the whole group moves in one go |
+| Autoplay | off | On: a group starts as soon as everyone before it is marked red in the initiative tracker, and the monsters move one after the other until one of them attacks. Off: one monster for every press of the green button |
 | AI sets conditions and healing | on | Off: the cube only announces them |
 | Chance decides between equal options | off | On: the cube draws lots instead of asking you |
 | Animated 3D figures | on | Off: the original figures come back |
@@ -95,6 +110,7 @@ If both halves of a card could stay on the table, the cube asks once per round w
 
 ## Versions
 
+- **2.2** (30 December 2026): One switch, "Autoplay", replaces "Start monsters automatically" and "Pause after each monster". It is off at the start, also after an update. Monsters summon monsters and oozes split without your help. The effect of traps you build can be set with a right-click. Attack bonuses are no longer shown above the figures. The fix of 2.1 for bars that take no clicks was not enough, so there are several remedies now, and the cube finds out which one helps.
 - **2.1** (30 December 2026): In Tabletop Simulator 2.0 the bar above a monster (hit points, conditions) could stop taking clicks after the cube had moved the figure. Now the game itself sets every figure down once more after its turn. New: monsters take coins and loot tokens off the board when they loot, traps without a noted effect deal the trap damage of the scenario level, and shield, retaliate and attack bonuses are shown on the figure even without the extra tokens of the mod.
 - **2.0** (27 December 2026): Traps and hazardous terrain take effect as soon as a monster enters them, before its attack. The cube deals their damage, sets their conditions and takes sprung traps off the board. Cards and items of the characters that change a monster's turn are taken into account. Long values in the header of the mod, such as "3+X", stay on one line. Support for new bases under the animated twins of the mod's miniatures, whose files are not part of this repository.
 - **1.9** (27 December 2026): The green button is also in the "Enemy Interface" of both mods, and questions that cannot be answered on the map open a small window there. The cube can lie out of the way.
@@ -115,7 +131,7 @@ If both halves of a card could stay on the table, the cube asks once per round w
 - Animated figures: only monsters that also live in Gloomhaven are exchanged in Frosthaven Enhanced. All others keep their standees.
 - The list of cards and items that change a monster's turn was put together from the data of Gloomhaven Secretariat. It may have gaps, above all for Frosthaven.
 - Pieces that it does not know are reported in the chat and ignored.
-- The frozen bar that version 2.1 is meant to fix cannot be reproduced in the simulation. If it still happens, use "Refresh the figures" and please report it, best with a saved game.
+- The stuck bar cannot be reproduced in the simulation. If it still happens, please report it, best with a saved game: the cube notes there which remedies it has tried and what the game says about the figure.
 
 ## Spoilers
 
@@ -134,7 +150,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
 - `src/modbar.lua` puts the button into the interface of the mod.
-- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters.
+- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/cure.lua` holds the remedies for stuck bars.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.

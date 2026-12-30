@@ -135,8 +135,10 @@ local function solidsOf(go, list, depth)
   return list
 end
 
--- Zwei Arten, einen Kollisionskörper unwirksam zu machen: abschalten oder in einen bloßen Fühler verwandeln
-local WAYS = { { "enabled", false }, { "isTrigger", true } }
+-- Zwei Arten, einen Kollisionskörper unwirksam zu machen: in einen bloßen Fühler verwandeln oder abschalten. Bis Version 2.1 waren sie abgeschaltet.
+-- Seit Tabletop Simulator 2.0 nimmt die Leiste einer solchen Figur keine Klicks mehr an, sobald ein Skript sie verschoben hat. Fasst ein Spieler die
+-- Figur an, schaltet das Spiel alles wieder ein, und die Leiste geht wieder. Ein Fühler bleibt eingeschaltet
+local WAYS = { { "isTrigger", true }, { "enabled", false } }
 local way = 1
 
 --- Alle Teile einer Figur auf Art w unwirksam machen, w = 0: alle wieder fest. Rückgabe: hat es geklappt?
@@ -173,7 +175,8 @@ end
 --- geraten und die Figur hochdrücken. Nur der Körper des ganzen Gegenstands bleibt fest. Beim Laden entstehen sie vielleicht erst später und das
 --- Spiel schaltet sie vielleicht wieder ein, deshalb wird immer wieder nachgesehen. Rückgabe: false, wenn es nicht geht
 local function loosen(f, o)
-  if Time.time < f.look then return true end
+  if Time.time < f.look and not f.firm then return true end
+  f.firm = nil
   f.looks = f.looks + 1
   f.look = Time.time + (f.looks < 8 and 0.8 or 10)
   local ok, good = pcall(function()
@@ -385,7 +388,9 @@ function Limbs.airy(o)
     local list, all = solidsOf(o, {}, 2), true
     for _, c in ipairs(list) do
       local off = false
-      for _, kind in ipairs(WAYS) do
+      -- hier zuerst ganz abschalten: Auf diesen Gegenständen ist nichts anzuklicken
+      for w = #WAYS, 1, -1 do
+        local kind = WAYS[w]
         if not off then
           pcall(c.set, kind[1], kind[2])
           local good, is = pcall(c.get, kind[1])
@@ -439,6 +444,19 @@ function Limbs.giveUp()
   Limbs.rest()
 end
 
+--- Während das Spiel eine Figur absetzt, sind ihre Teile so fest wie bei einer, die ein Spieler hinstellt. Das geht nur, solange sie ruhig dasteht:
+--- Dann bleiben die winzigen Kollisionskörper alle innerhalb der Figur
+function Limbs.firm(o, seconds)
+  local f = Limbs.of(o)
+  if not f or f.clip or f.walking or f.drag or f.down or f.mood == "disarm" or f.rig.at.saw then return end
+  if pcall(soften, f, 0) then f.firm, f.look, f.looks = true, Time.time + seconds, math.min(f.looks, 7) end
+end
+--- Führt sie gerade eine Bewegung aus?
+function Limbs.acting(o)
+  local f = Limbs.of(o)
+  return f ~= nil and (f.clip ~= nil or f.walking == true)
+end
+
 --- Neuer Versuch, wenn die Spieler den Schalter wieder auf bewegliche Glieder stellen
 function Limbs.again() stiff, asked, way = false, {}, 1 end
 
@@ -477,6 +495,8 @@ function Limbs.attach(o, text)
   if not loosen(f, o) or not form and not probe(nodes[1]) then return Limbs.giveUp() end
   f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = R.home(rig), now = R.home(rig), mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
   asked[guid], figs[guid] = nil, f
+  -- Höhe des Bezugspunkts über dem Boden: jetzt messen, denn schlägt sie zu, zählen auch die Fühler ihrer Arme und Beine zu ihren Maßen
+  f.foot = math.max(0, math.min(1.5, o.getPosition().y - bottom(o)))
   describe(o, found, #rig.parts)
   measureMirror(o)
   if state.down[guid] then f.down, f.home = true, f.kind.stance(rig, "down") end
@@ -642,7 +662,7 @@ function Limbs.step()
   for guid, f in pairs(figs) do
     if f.o == nil then figs[guid] = nil else
       any = true
-      if f.looks < 8 and now >= f.look then due = f end
+      if f.looks < 8 and now >= f.look then due = f f.firm = nil end
       local grows = signs(f, dt)
       if f.drag then try(pulled, f, dt) end
       if f.clip then acting[#acting + 1] = f

@@ -129,6 +129,89 @@ function TRAP.spring(board, fig, list)
   return wait
 end
 
+-- ---------------------------------------------------------------- Wirkung einer gebauten Falle
+
+-- Eine Wirkung vermerkt der Mod nur auf Fallen, die er beim Szenarioaufbau legt. Für Fallen aus dem Vorrat bietet der Würfel sie im Kontextmenü der
+-- Falle an. Er trägt sie dort ein, wo sie auch bei den anderen steht, deshalb zeigt die Falle danach dieselben Bilder.
+local CHOICES, LATER = { "Poison", "Wound", "Immobilize", "Disarm", "Stun", "Muddle" }, { "Brittle", "Bane", "Impair" }
+local menus, edits = {}, {} -- Kennung -> Teil, das schon angesehen ist (Fallen haben seitdem das Menü); Kennung -> { o, want, at }: noch nicht eingetragen
+
+local function listOf(want)
+  local names = {}
+  if (want.Damage or 0) > 0 then names[1] = tx("damage_n", { n = want.Damage }) end
+  for _, list in ipairs({ CHOICES, LATER }) do for _, c in ipairs(list) do if want[c] then names[#names + 1] = c end end end
+  return table.concat(names, ", ")
+end
+
+--- Wirkung auf der Falle eintragen. want = Name -> Anzahl
+local function write(o, want)
+  if not FH.on() then
+    o.call("clearConditions")
+    for name, n in pairs(want) do for _ = 1, n do o.call("addCondition", name) end end
+    return
+  end
+  -- Frosthaven Enhanced liest sie beim Erscheinen aus dem Zustand der Falle. Erst alles aufschreiben lassen, was der Mod über sie weiß
+  FH.notes(true)
+  local ok, s = pcall(function() return JSON.decode(o.script_state) end)
+  if not ok or type(s) ~= "table" then s = {} end
+  s.type, s.conditions = "trap", {}
+  if (want.Damage or 0) > 0 then s.conditions[1] = { name = "Damage", value = want.Damage } end
+  for name, n in pairs(want) do if name ~= "Damage" then s.conditions[#s.conditions + 1] = { name = name, value = n } end end
+  o.script_state = JSON.encode(s)
+  o.reload()
+end
+
+--- Ein Eintrag des Kontextmenüs. Mehrere Klicks hintereinander gehören zusammen
+local function choose(o, what)
+  if o == nil then return end
+  local guid = o.getGUID()
+  local e = edits[guid]
+  if not e or e.o ~= o then
+    if FH.on() then FH.notes(true) end
+    e = { o = o, want = {} }
+    for _, x in ipairs(effectsOf(o)) do e.want[x.name] = x.n end
+    edits[guid] = e
+  end
+  local want = e.want
+  if what == "+" or what == "-" then
+    local n = (want.Damage or 0) + (what == "+" and 1 or -1)
+    want.Damage = n > 0 and math.min(n, 20) or nil
+  elseif what == "=" then want.Damage = tonumber(FH.damage("trap")) or want.Damage
+  elseif what == "" then for name in pairs(want) do want[name] = nil end
+  else want[what] = not want[what] and 1 or nil end
+  e.at = Time.time
+  local list = listOf(want)
+  if list ~= "" then say(tx("trap_now", { list = list }), GOLD) else say(tx("trap_plain", { n = FH.damage("trap") or "?" }), GOLD) end
+  Wait.time(function()
+    if edits[guid] ~= e or Time.time - e.at < 0.6 then return end
+    edits[guid] = nil
+    if o ~= nil and not pcall(write, o, want) then say(tx("trap_stuck"), RED) end
+  end, 0.7)
+end
+
+--- Regelmäßig nachsehen: Welche Falle auf dem Tisch hat das Menü noch nicht?
+function TRAP.menus()
+  if resting() then return end
+  for _, tag in ipairs({ "Trap", "Signal Loading", "Terrain" }) do
+    for _, o in ipairs(getObjectsWithTag(tag)) do
+      local guid = o.getGUID()
+      local new = menus[guid] ~= o and not o.spawning and not isContainer(o) and o.getPosition().y > MIN_Y
+      if new then menus[guid] = o end
+      if new and terrainOf(o) == "trap" then
+        pcall(function()
+          local function item(label, what) o.addContextMenuItem(label, function() try(choose, o, what) end, true) end
+          item(tx("trap_more"), "+")
+          item(tx("trap_less"), "-")
+          item(tx("trap_same"), "=")
+          for _, c in ipairs(CHOICES) do item(tx("trap_with", { what = c }), c) end
+          if FH.on() then for _, c in ipairs(LATER) do item(tx("trap_with", { what = c }), c) end end
+          item(tx("trap_reset"), "")
+        end)
+      end
+    end
+  end
+end
+
 -- ---------------------------------------------------------------- Beute
 
 --- Münzen (Gloomhaven Enhanced) und Beutemarken (Frosthaven Enhanced), aber keine Schatztruhen und nicht der Vorrat

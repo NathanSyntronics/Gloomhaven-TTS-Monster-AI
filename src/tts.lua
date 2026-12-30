@@ -31,10 +31,10 @@ function D.cards(deck) return FH.on() and D.fh.decks[deck] or D.decks[deck] end
 local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "Invisible", "Impair" }
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
-local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, group = false, auto = true, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, icons = {} }
+local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, auto = false, effects = true, random = false, lang = "en",
+  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {} }
 local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
-local TRAP, LAID = {}, {} -- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua)
+local TRAP, LAID, SPAWN = {}, {}, {} -- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua), Monster beschwören Monster (spawn.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
 --- Solange ein zweiter Würfel daliegt, ruht dieser hier: sonst tauschen beide die Figuren um die Wette oder ziehen die Monster doppelt
 local function resting() return rival ~= nil and getObjectFromGUID(rival) ~= nil end
@@ -63,6 +63,7 @@ local function tx(key, vars) return textIn(state.lang, key, vars) end
 local function cardText(s, lang)
   lang = lang or state.lang
   local list = L[lang] and L[lang].cards
+  s = s:gsub("(%(je nach Spielerzahl): [%a/]+%)", "%1)")
   if not list then return s end
   local function element(before, word, after) return before .. (EL_OF[word] and textIn(lang, EL_OF[word]) or word) .. (after or "") end
   s = s:gsub("(Verbraucht )(%S+)(:)", element):gsub("(%[mit )(%S+)(:)", element):gsub("(Erzeugt )(%S+)", element)
@@ -928,7 +929,7 @@ local restored = false -- Zustand gerade aus einem Spielstand übernommen, passt
 local function dropOldTable()
   if next(state.seen) == nil then return end
   for guid in pairs(state.seen) do if getObjectFromGUID(guid) ~= nil then return end end
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "perched", "summons", "called" }) do state[k] = {} end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "boost", "perched", "summons", "called" }) do state[k] = {} end
   state.fresh, state.shown = true, nil
 end
 
@@ -1614,9 +1615,17 @@ local function spread(figs, names, times)
   return #parts > 0 and " – " .. table.concat(parts, "; ") or "", fresh or #immune > 0
 end
 
---- Schild, Vergeltung oder Angriffsbonus für diese Runde als Marke auf die Figuren legen
+--- Schild oder Vergeltung für diese Runde als Marke auf die Figuren legen. Über den Monstern steht nur, was die Helden für ihre eigenen Angriffe wissen
+--- müssen: Einen Angriffsbonus merkt sich der Würfel und rechnet ihn mit
 local function mark(figs, name, n)
   if not state.effects then return "" end
+  if name == MARK.attack then
+    for _, f in ipairs(figs) do
+      state.boost[f.guid] = (state.boost[f.guid] or 0) + n
+      journal[#journal + 1] = { fig = f, boost = n }
+    end
+    return tx("boost_done")
+  end
   local failed = {}
   for _, f in ipairs(figs) do
     local result, gained = give(f, name, n)
@@ -1645,7 +1654,7 @@ local function forget() history, lastMove, journal, outdated = {}, nil, {}, fals
 local function endRound(idle)
   if busy and not idle then outdated = true else forget() end
   local marks = state.marks
-  state.marks, state.called = {}, {}
+  state.marks, state.called, state.boost = {}, {}, {}
   LAID.round()
   local any = false
   for guid, list in pairs(marks) do
@@ -1715,6 +1724,9 @@ local function revert(list, keep)
     elseif keep and (j.deck or j.undo) then table.insert(keep, 1, j)
     elseif j.undo then try(j.undo)
     elseif j.deck then undoCard(j)
+    elseif j.boost then
+      local left = (state.boost[j.fig.guid] or 0) - j.boost
+      state.boost[j.fig.guid] = left > 0 and left or nil
     elseif j.fig.obj ~= nil then
       if j.icon then B.icon(j.fig.obj, j.icon, -j.n)
       elseif j.hp then
@@ -1752,6 +1764,7 @@ local function release()
   carried, state.air = nil, nil
   if o == nil then return end
   o.use_gravity = not soft
+  if F.gentle() then return end
   pcall(function()
     o.setVelocity({ 0, 0, 0 })
     o.setAngularVelocity({ 0, 0, 0 })
@@ -1835,7 +1848,10 @@ function carry(o, x, z, onTop)
   carried, state.air = o, { guid = guid, x = p.x, y = p.y, z = p.z, soft = soft }
   o.use_gravity = false
   glide(o, { p.x, high, p.z })
-  if o ~= nil and fallen then o.setRotation({ 0, facing, 0 }) end
+  if o ~= nil and fallen then
+    o.setRotationSmooth({ 0, facing, 0 }, false, true)
+    waitFor(0.3)
+  end
   if F.is3D(o) then
     F.faceTo(o, x, z)
     waitFor(0.3)
@@ -1860,8 +1876,8 @@ function carry(o, x, z, onTop)
     local q = o.getPosition()
     if F.is3D(o) then facing = o.getRotation().y end
     if tilt(o) > 5 or (q.x - x) ^ 2 + (q.z - z) ^ 2 > 0.04 then
-      o.setRotation({ 0, facing, 0 })
-      o.setPosition({ x, floor, z })
+      o.setRotationSmooth({ 0, facing, 0 }, false, true)
+      glide(o, { x, floor, z })
     end
     F.shifted(o)
   end
@@ -1876,7 +1892,7 @@ end
 local function walkTo(world, fig, path, mode)
   local o, goal, hex = fig.obj, path[#path], world.board.hex
   local guid = o.getGUID()
-  if not state.motion or #path == 0 or state.perched[guid] or hex[goal] and hex[goal].obst or tilt(o) > 5 or state.down[guid] then return carryTo(world, fig, goal) end
+  if not state.motion or F.gentle() or #path == 0 or state.perched[guid] or hex[goal] and hex[goal].obst or tilt(o) > 5 or state.down[guid] then return carryTo(world, fig, goal) end
   local limit = Time.time + 2
   while o ~= nil and F.playing(o) and Time.time < limit do pause() end
   if o == nil then return end
@@ -1995,6 +2011,7 @@ end
 
 --@include laid.lua
 --@include traps.lua
+--@include spawn.lua
 
 local function suggestPlace(world, fig, text, target)
   local list = E.emptyNear(world.board, fig, text:find("an das Ziel angrenzend") and target and target.k or nil)
@@ -2015,7 +2032,7 @@ end
 --- Angriff ansagen; Modifikatorkarte und Schaden bleiben bei den Spielern
 local function announceAttack(world, fig, action, spec, focus, option, moved)
   local vars = { C = world.players, X = moved or 0, L = 0 }
-  local marker = (fig.cond["Xtra Attack"] or 0) + ((state.icons[fig.guid] or {})["Xtra Attack"] or 0)
+  local marker = (fig.cond["Xtra Attack"] or 0) + (state.boost[fig.guid] or 0)
   local value = math.max(0, (spec.herd or (action.o.exact and 0 or evalStat(fig.stats.atk, vars)) + action.v) + (spec.o.bonus or 0) + marker - (fig.less or 0))
   local targets, laid = { focus }, nil
   for _, e in ipairs(option.extras) do targets[#targets + 1] = e end
@@ -2493,6 +2510,7 @@ function takeTurn(world, fig, group, force)
       if places == 0 then return end
       text = text:gsub("^Beschwören: (.-), Anzahl.*$", "Beschwören: " .. places .. " x %1")
     end
+    if text:find("je nach Spielerzahl", 1, true) then text, places = SPAWN.ranks(text, world.players) end
     -- Zusätze, die ein verbrauchtes Element freischaltet, stehen in eckigen Klammern
     local extras, main = {}, text
     main = trim((text:gsub("%s*%[mit %S+: (.-)%]", function(t)
@@ -2528,6 +2546,12 @@ function takeTurn(world, fig, group, force)
       local done = more and spread(more, conditionsIn(t)) or ""
       if done ~= "" then say("   " .. cardText(t) .. ": " .. listNames(more) .. done, GREEN) end
     end
+    local called = SPAWN.call(world, fig, main, victim)
+    if called == "hand" then
+      handsOn = true
+      return F.calls(world, fig, main, victim)
+    end
+    if called then return end
     for _, w in ipairs(HANDS_ON) do if main:find(w) and not own and (not state.effects or #conditionsIn(main) == 0 or main:find("Stoßen")) then handsOn = true end end
     if (main:find("^Beschw") or main:find("^Falle") or main:find("^Hindernis") or main:find("^Wasser")) and not main:find("mit Wasser") then
       for _ = 1, places do suggestPlace(world, fig, main, victim) end
@@ -2685,6 +2709,12 @@ function takeTurn(world, fig, group, force)
       if doHeal(world, fig, a, group) then handsOn = true end
     elseif a.t == "text" then
       tell(a.s)
+      -- das Wasser muss erst liegen, bevor darin etwas erscheinen kann
+      local after = actions[i + 1]
+      if a.s:find("^Wasser") and after and after.t == "text" and after.s:find("mit Wasser", 1, true) and not cancelled then
+        say(tx("water_first"), GOLD)
+        return hold({}, i)
+      end
     end
     if cancelled then return false end
   end
@@ -3069,8 +3099,8 @@ local function playGroup()
         say(tx("el_strong", { el = tx(el) }), GREEN)
       end
       say(tx("group_done", { kind = group.kind }), GREY)
-      -- folgt gleich die nächste Monstergruppe, wartet sie bei "Pause je Monster" auf einen Klick
-      auto.hold = run.acted and not state.group
+      -- folgt gleich die nächste Monstergruppe, wartet sie, falls ein Held noch auf dieses Monster reagieren kann
+      auto.hold = run.tense
       run = nil
       try(closeRow, group)
       break
@@ -3096,6 +3126,7 @@ local function playGroup()
         if not lastMove.skipped then payElements(run.group) end
         run.acted, lastMove.run, lastMove.slot = true, run, run.index
         history[#history + 1] = lastMove
+        try(F.anew, entry.guid)
         if lastMove.extra then
           local queue, extra = run.queue, lastMove.extra
           for i, e in ipairs(extra) do table.insert(queue, run.index + i, e) end
@@ -3104,10 +3135,12 @@ local function playGroup()
           end)
           if lastMove.hold then break end
         end
-        -- "Pause je Monster": nach jeder Figur weiter erst auf Knopfdruck, auch wenn sie nur gezogen ist
-        if not state.group and run.queue[run.index + 1] then break end
+        -- Ohne Autozug geht es nach jeder Figur erst auf Knopfdruck weiter. Mit Autozug nur dann, wenn die Helden jetzt etwas tun könnten: Wer
+        -- angegriffen wird, darf einen Schild einsetzen oder ausscheiden, und das ändert, was die nächsten Monster tun
+        run.tense = handsOn
+        if run.queue[run.index + 1] and (handsOn or not state.auto) then break end
         waitFor(handsOn and 1.5 or 0.8)
-        if state.group then settle() end
+        if state.auto and not handsOn then settle() end
       end
     end
   end
@@ -3260,6 +3293,10 @@ local function tick()
     try(B.headers)
     try(B.icons)
   end
+  if beat % 3 == 2 then
+    try(TRAP.menus)
+    try(F.helpers)
+  end
   if state.unused and not resting() and #getObjectsWithTag("Character") + #getObjectsWithTag("Enemy") > 0 then state.unused = false end
 end
 
@@ -3317,7 +3354,7 @@ local function nameCube()
   -- das Wichtigste auch per Rechtsklick, falls das Fenster einmal nicht erscheint
   pcall(function()
     self.clearContextMenu()
-    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "renew", "kiRenew" }, { "bar_menu", "kiBar" }, { "language", "kiLanguage" } }) do
+    for _, m in ipairs({ { "p_monsters", "kiNext" }, { "undo", "kiUndo" }, { "s_figures", "kiFigures" }, { "straighten", "kiStraighten" }, { "renew", "kiRenew" }, { "cure_menu", "kiCure" }, { "bar_menu", "kiBar" }, { "language", "kiLanguage" } }) do
       local name = m[2]
       self.addContextMenuItem(tx(m[1]), function() _G[name]() end)
     end
@@ -3374,6 +3411,9 @@ function kiRenew()
   F.renew()
   say(tx("renew_now"), GREY)
 end
+
+--- Rechtsklick: Die Leiste über den Monstern klemmt noch, also das nächste Mittel
+function kiCure() F.nextCure() end
 
 --- Schalter: Standees durch 3D-Figuren ersetzen oder wieder zurücktauschen
 function kiFigures()
@@ -3464,11 +3504,6 @@ function kiNewRound()
   drawPanel()
 end
 
-function kiMode()
-  state.group = not state.group
-  drawPanel()
-end
-
 -- Die Linien hängen am Würfel und würden mit ihm verrutschen
 function onPickUp()
   gridOn, gridLines, actionLines = false, {}, {}
@@ -3503,8 +3538,9 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "group", "auto", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "icons", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "icons", "boost", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
+  t.flow = state.auto
   t.ready = F.ready() or nil
   t.pins = F.pins()
   return JSON.encode(t)
@@ -3520,10 +3556,12 @@ end
 
 --- Gespeicherten Zustand übernehmen: erst die Schalter, dann, was zur laufenden Partie gehört
 local function restore(t)
-  state.group, state.auto, state.effects, state.random = t.group == true, t.auto ~= false, t.effects ~= false, t.random == true
+  -- bis 2.1 gab es dafür zwei Schalter mit anderer Bedeutung, die zählen nicht mehr
+  state.auto, state.effects, state.random = t.flow == true, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "icons" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "icons", "boost" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for k in pairs(state.tend) do state.tend[k] = type(t.tend) == "table" and tonumber(t.tend[k]) or 0 end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
   state.unused, state.demo = t.unused == true, t.demo == true
@@ -3546,7 +3584,8 @@ end
 local function inherit(old)
   local ok, t = pcall(function() return JSON.decode(old.call("onSave")) end)
   if not ok or type(t) ~= "table" then return false end
-  for _, k in ipairs({ "group", "auto", "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  for _, k in ipairs({ "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  state.auto = t.flow == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   -- eigene Figuren, die nur der alte kennt, von Hand gebaute und überarbeitete
   local theirs = ownIn(t)

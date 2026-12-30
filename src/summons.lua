@@ -39,6 +39,12 @@ function F.summoned(guid) return state.summons[guid] == true end
 
 --- Neuer Körper für ein beschworenes Monster: Im XML allein genügt das S nicht, der Mod vergleicht beim Besiegen genau mit "True"
 function F.signed(o) show(o, true) end
+--- Der Würfel selbst hat dieses Monster beschwören lassen
+function F.raised(o)
+  if not forgetful(o) then return end
+  state.summons[o.getGUID()] = true
+  show(o, true)
+end
 
 --- Eine Figur verschwindet vom Tisch: besiegt, neu geladen oder vom Würfel getauscht
 function F.left(o)
@@ -52,7 +58,7 @@ function F.stayed(guid) lost[guid] = nil end
 
 --- Das nächste Monster aus demselben Beutel bekommt oft die Kennung eines besiegten. Mit ihm hat es sonst nichts gemein
 local function drop(guid)
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.perched, state.summons, seen }) do t[guid] = nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, seen }) do t[guid] = nil end
   for _, c in ipairs(state.called) do c.old[guid] = nil end
 end
 local function sweep()
@@ -85,7 +91,7 @@ function F.calls(world, fig, text, target)
       break
     end
   end
-  for part in (text:match("^Beschwören: (.+)$") or ""):gmatch("[^,]+") do call.kinds[trim((part:gsub("%s*%(.*$", "")))] = true end
+  for part in (text:match("^Beschwören: (.+)$") or ""):gmatch("[^,]+") do call.kinds[trim((part:gsub("%s*%(.*$", ""):gsub("^%s*%d+ x ", "")))] = true end
   -- steht die Art nur auf der Statuskarte, kommt jede in Frage
   if next(call.kinds) == nil then call.kinds = nil end
   state.called[#state.called + 1] = call

@@ -246,7 +246,7 @@ def boss_part(a,out):
     if t=='shield': out.append(('X',f'Schild {v}' if isinstance(v,int) else 'Schild (Wert siehe Statuskarte)')); return True
     if t=='heal' and isinstance(v,int) and [s['value'] for s in sub]==['self']: out.append(('H',v,{'self':True})); return True
     if t in('summon','spawn'):
-        x=G.summon(a); out.append(('X','Beschwören: Chaos Spark, Chaos Spark' if 'Chaos Spark, ' in x or x.count('Chaos Spark')>1 else x)); return True
+        out.append(('X',G.summon(a))); return True
     if t=='element' and a.get('valueType')!='minus' and ':' not in v: out.append(('X',text(a))); return True
     if t=='specialTarget' and v=='focusEnemyFarthest' and all(s['type'] in('attack','move') for s in sub):
         out.append(('F','far',{})); return all([boss_part(s,out) for s in sub])
