@@ -1099,6 +1099,8 @@ local function wildStance(rig, name)
 end
 function wild.stance(rig, name)
   local o = wildStance(rig, name)
+  -- ein Geschütz ohne eigenes Bruchstück lässt den Lauf hängen
+  if rig.at.gun and not rig.at.muzzle then o.gun = name == "stun" and -12 or name == "disarm" and -20 or name == "down" and -26 or nil end
   o.mood = name
   return o
 end
@@ -1195,6 +1197,7 @@ function wild.pose(rig, o, t)
       p[n] = turn(3 * live * beat(2, t), 9 * live * beat(1, t), 0)
       if rig.style.move == "glide" then p[n] = turn(0, round(1, t) * spin) end
       if o.glow then p.size[n] = 1 + o.glow end
+      if rig.style.fade and (o.droop or 0) > 0 then p.size[n] = max(0.01, 1 - o.droop) end
     elseif n == "gun" then
       p[n] = turn(-(o.gun or 0), (rig.style.still and 0 or 4) * live * beat(1, t))
       if o.back then p.move[n] = { 0, 0, -o.back } end
@@ -1203,17 +1206,22 @@ function wild.pose(rig, o, t)
       -- läuft im Leerlauf langsam und kreischt erst beim Zuschlagen
       p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (abs(o.tent or 0) > 6 and t * 760 % 360 or round(2, t)) * spin)
     elseif n:match("^spin") then p[n] = turn(0, round(1, t) * spin)
+    elseif rig.style.fade and n:match("^ring") and (o.droop or 0) > 0.98 then p.size[n] = 0.01 -- Gedankenringe erlöschen mit ihrem Wesen
     elseif n == "ringA" then p[n] = qmul(axis(1, 0, 0.3, 14 * beat(2, t)), turn(0, round(1, t) * spin))
     elseif n == "ringB" then p[n] = qmul(axis(0.3, 0, 1, 14 * beat(1, t, 1)), turn(0, -round(1, t) * spin))
     elseif n:match("^t%d") then
       -- nach vorn schlagen: Drehung um die Achse quer zur Figur; hängen lassen: Spitze nach unten
       local up = q.dir[2] / max(q.long, 0.01)
-      local reach = (o.tent or 0) * soft * (1 + 0.15 * sin(seed))
+      -- k1, k2 ...: wie weit dieser Arm ausholt, i1, i2 ...: wie unruhig er in Ruhe ist
+      local reach = (o.tent or 0) * soft * (rig.style["k" .. n:sub(2)] or 1) * (1 + 0.15 * sin(seed))
+      local calm = live * (rig.style["i" .. n:sub(2)] or 1)
       -- ein Fangarm, der aus dem Boden kommt, schlägt höchstens bis auf den Boden
       if rig.style.flat and q.at[2] < 0.35 and reach > 0 then reach = min(reach, max(0, math.deg(math.atan2(q.dir[2], q.dir[3])) - 24)) end
-      local swing = turn(reach + 7 * live * beat(3, t, seed), 0, 6 * live * beat(2, t, seed * 2))
+      local swing = turn(reach + 7 * calm * beat(3, t, seed), 0, 6 * calm * beat(2, t, seed * 2))
       local d = o.droop or 0
-      if d > 0 then swing = qmul(slerp(ONE, between(q.dir, { q.dir[1] * 1.1, (rig.style.flat and 0.16 or -0.35) * q.long, q.dir[3] * 1.1 }), d * (up > -0.2 and (rig.style.flat and 1 or 0.75) or 0.2)), swing) end
+      -- f1, f2 ...: so weit kippt dieser Arm nach vorn, wenn das Wesen fällt (Speere und Stäbe, die sonst im Boden steckten)
+      if d > 0 and rig.style["f" .. n:sub(2)] then swing = qmul(turn(rig.style["f" .. n:sub(2)] * d), swing)
+      elseif d > 0 then swing = qmul(slerp(ONE, between(q.dir, { q.dir[1] * 1.1, (rig.style.flat and 0.16 or -0.35) * q.long, q.dir[3] * 1.1 }), d * (up > -0.2 and (rig.style.flat and 1 or 0.75) or 0.2)), swing) end
       p[n] = swing
     elseif n:match("^leg") then
       local f = (o.step or 0) * 2 * pi * (rig.style.move == "scuttle" and 2 or 1) + (k % 2) * pi
@@ -1385,7 +1393,11 @@ function R.finish(rig, o, t, sign)
         -- in Ruhe ein gemächlicher Schlag, im Flug ein kräftiger. Beide Takte laufen immer weiter, überblendet wird der Ausschlag
         local a = (1 - flying) * (rig.style.hov and 15 * clamp(1 - (o.low or 0)) * beat(6, t) + 3 * beat(2, t, 1) or 10 * beat(5, t) + 3 * beat(2, t, 1)) + 30 * flying * sin(t * 2 * pi * 2.95) + (o.wings or 0)
         p[n] = axis(-q.dir[3], 0, q.dir[1], a)
-      elseif n == "whirl" then p[n] = turn(0, round(2, t))
+      elseif n == "whirl" then
+        p[n] = turn(0, round(2, t))
+        -- was um den Körper kreist, vergeht mit ihm
+        local fallen = clamp((-(o.y or 0) - 0.14) / 0.16)
+        if fallen > 0 then p.size = p.size or {} p.size[n] = max(0.01, 1 - fallen) end
       elseif n == "tail" and rig.kind == "man" then p[n] = qmul(turn(0, 10 * beat(3, t)), o.tail or ONE)
       elseif n == "rune" then
         p.size = p.size or {}
