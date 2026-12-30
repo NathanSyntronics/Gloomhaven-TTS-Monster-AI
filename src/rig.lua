@@ -1162,9 +1162,10 @@ function wild.pose(rig, o, t)
   local p, live = { size = {}, move = {} }, o.live or 1
   local base = rig.parts[rig.at.trunk or 0]
   local sq, wide = o.squash or 1, o.wide or 1
+  if rig.style.hard then sq, wide = 1, 1 end -- Eisen und Stein geben nicht nach
   -- Schleim zeigt in der Höhe, was andere mit der Neigung zeigen
   if rig.style.soft and not o.wide then sq = 1 + (sq - 1) * 1.7 end
-  local breath = 1 + (rig.style.still and 0 or 0.018) * live * beat(4, t)
+  local breath = 1 + ((rig.style.still or rig.style.hard) and 0 or 0.018) * live * beat(4, t)
   if sq ~= 1 or wide ~= 1 or not rig.at.c1 then
     local s = sq * breath * (1 + (o.puls or 0))
     local w = wide * (1 / sqrt(max(0.3, sq)) * 0.6 + 0.4)
@@ -1172,11 +1173,14 @@ function wild.pose(rig, o, t)
   end
   -- was am Boden klebt, neigt sich weniger: sonst hebt sich sein Rand
   local soft = rig.style.soft or 1
-  p.whole = turn((o.lean or 0) * soft, o.yaw or 0, (o.roll or 0) * soft)
+  local fast = rig.style.base and 0.15 or 1 -- was im Boden verankert ist, neigt sich kaum und rutscht nicht
+  p.whole = turn((o.lean or 0) * soft * fast, (o.yaw or 0) * fast, (o.roll or 0) * soft * fast)
   local at = base and base.at or { 0, 0.1, 0 }
   p.cx, p.cy, p.cz = at[1], rig.style.move == "roll" and 0.12 or at[2], at[3]
-  p.x, p.y, p.z = o.x or 0, (o.y or 0) - (o.sink or 0), o.z or 0
+  p.x, p.y, p.z = (o.x or 0) * fast, (o.y or 0) - (o.sink or 0) * fast, (o.z or 0) * fast
   if rig.style.hov then p.y = p.y + rig.style.hov * (1 - max(o.fall or 0, o.low or 0)) end
+  -- ein Kasten kippt über seine Kante, statt mit ihr im Boden zu versinken
+  if rig.style.edge then p.y = p.y + rig.style.edge * (abs(sin(math.rad(o.lean or 0))) + abs(sin(math.rad(o.roll or 0)))) end
   if o.fly and rig.style.air then p.y = p.y + 0.03 * min(1, o.fly) * sin(t * 5) end
   local flipped = o.flip or 0
   -- wie schnell etwas kreist, hängt nicht von der Lebhaftigkeit ab; nur wer erlahmt, dreht sich in seine Ruhelage zurück
@@ -1202,9 +1206,10 @@ function wild.pose(rig, o, t)
       p[n] = turn(-(o.gun or 0), (rig.style.still and 0 or 4) * live * beat(1, t))
       if o.back then p.move[n] = { 0, 0, -o.back } end
     elseif n:match("^wheel") then p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (o.gun or 0) * 14)
-    elseif n == "saw" then
-      -- läuft im Leerlauf langsam und kreischt erst beim Zuschlagen
-      p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (abs(o.tent or 0) > 6 and t * 760 % 360 or round(2, t)) * spin)
+    elseif n:match("^saw") then
+      -- läuft im Leerlauf langsam und kreischt erst beim Zuschlagen; saw2 und saw4 greifen als Zahnräder in ihre Nachbarn und laufen andersherum
+      local way = (n == "saw2" or n == "saw4") and -1 or 1
+      p[n] = axis(q.dir[1], q.dir[2], q.dir[3], way * (abs(o.tent or 0) > 6 and t * 760 % 360 or round(2, t)) * spin)
     elseif n:match("^spin") then p[n] = turn(0, round(1, t) * spin)
     elseif rig.style.fade and n:match("^ring") and (o.droop or 0) > 0.98 then p.size[n] = 0.01 -- Gedankenringe erlöschen mit ihrem Wesen
     elseif n == "ringA" then p[n] = qmul(axis(1, 0, 0.3, 14 * beat(2, t)), turn(0, round(1, t) * spin))

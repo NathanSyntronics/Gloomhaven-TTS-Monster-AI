@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.6. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.7. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -115,6 +115,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **2.7** (31 December 2026): The cube works exactly like 2.6, so there is no need to update. This version belongs to another set of figures for our own table: the bosses that only live in Frosthaven. Like all figures, they are not part of this repository.
 - **2.6** (30 December 2026): The cube works exactly like 2.5, so there is no need to update. This version belongs to a new set of figures for our own table, the ordinary monsters that only live in Frosthaven. Like all figures, they are not part of this repository.
 - **2.5** (30 December 2026): Every figure stands straight after its turn, because in Tabletop Simulator 2.0 the bar above a slanted figure seems to take no clicks. Figures with moving limbs turn their body on the base instead. Monsters lay the traps that their ability cards create, and in Frosthaven obstacles and water as well. In Gloomhaven, a separate line on an ability card (such as the trap of the Archers) now also counts when the attack before it does not happen. Players who join late see the limbs of all figures in the right place.
 - **2.4** (30 December 2026): The cube works exactly like 2.3, so there is no need to update. This version belongs to a new set of figures for our own table, the character classes of Frosthaven. Like all figures, they are not part of this repository.
