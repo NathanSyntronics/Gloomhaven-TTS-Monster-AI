@@ -641,7 +641,7 @@ local function dress(o, kind, look)
   for i, id in ipairs(fit.stray or {}) do off[i] = id end
   off[#off + 1] = look.hide
   pcall(hide, o, off)
-  if turned[guid] and turned[guid] ~= look.turn then F.face(o, o.getRotation().y - turned[guid], look.turn) end
+  if turned[guid] and turned[guid] ~= look.turn then F.face(o, F.heading(o), look.turn) end
   local notes = notesOf(o)
   if notes and (notes.mode == true) ~= (look.mode == true) and o.RPGFigurine then
     pcall(function() o.RPGFigurine.changeMode() end)
@@ -652,14 +652,47 @@ local function dress(o, kind, look)
   remember(o, look, s, wider)
 end
 
---- Vorderseite in eine Richtung drehen (Grad, 0 = vom Spieler weg)
-function F.face(o, angle, turn)
-  turn = turn or turned[o.getGUID()] or 0
-  local y = (angle + turn) % 360
-  o.setRotationSmooth({ 0, y, 0 }, false, true)
-  -- die Anzeige soll weiter zu den Spielern zeigen; der Mod richtet sie nur nach, wenn ein Spieler die Figur dreht
+--- In welche Richtung schaut die Figur? (Grad, 0 = vom Spieler weg)
+function F.heading(o)
+  local guid, body = o.getGUID(), Limbs.body(o)
+  return (o.getRotation().y + (body and body.aim or state.face[guid] or 0) - (turned[guid] or 0)) % 360
+end
+
+--- Anzeige der Figur zu den Spielern drehen; der Mod richtet sie nur nach, wenn ein Spieler die Figur dreht. y = Drehung des Gegenstands
+local function facePlayers(o, y)
   pcall(function() o.UI.setAttribute("Frame", "rotation", (y - 90) .. " 270 90") end)
   Wait.time(function() if o ~= nil then pcall(function() o.call("onRotate") end) end end, 0.6)
+end
+
+--- Nächste gerade Stellung: Auf der Leiste eines schräg gedrehten Gegenstands kommen in Tabletop Simulator 2.0 keine Klicks an
+local function straight(y) return math.floor(y / 90 + 0.5) * 90 % 360 end
+
+--- Den Gegenstand selbst gerade rücken. Kann sich sein Körper auf dem Plättchen drehen, schaut er danach in dieselbe Richtung wie vorher.
+--- Rückgabe: war das nötig?
+function F.square(o)
+  local y, body = o.getRotation().y, Limbs.body(o)
+  local goal = straight(y)
+  local off = (y - goal + 540) % 360 - 180
+  if math.abs(off) < 0.4 then return false end
+  if body then
+    Limbs.aim(body, body.aim + off)
+    o.setRotation({ 0, goal, 0 })
+  else o.setRotationSmooth({ 0, goal, 0 }, false, true) end
+  facePlayers(o, goal)
+  return true
+end
+
+--- Vorderseite in eine Richtung drehen (Grad, 0 = vom Spieler weg). Wer aus einem Stück ist, schafft das nur ungefähr
+function F.face(o, angle, turn)
+  turn = turn or turned[o.getGUID()] or 0
+  local body = Limbs.body(o)
+  if body then
+    F.square(o)
+    return Limbs.turn(body, angle + turn - o.getRotation().y)
+  end
+  local y = straight(angle + turn)
+  o.setRotationSmooth({ 0, y, 0 }, false, true)
+  facePlayers(o, y)
 end
 
 local function angleTo(p, x, z) return math.deg(math.atan2(x - p.x, z - p.z)) end
@@ -700,7 +733,7 @@ local function relink(guid, new)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, state.face }) do t[now], t[guid] = t[guid], nil end
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
@@ -719,28 +752,29 @@ local function build(data, pos, angle)
   return new
 end
 
---- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie; common = auf dem gemeinsamen Plättchen, auch wenn es eins der Klasse gibt
-local function bodyOf(own, name, common)
+--- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie; common = auf dem gemeinsamen Plättchen, auch wenn es eins der Klasse gibt.
+--- aim = so weit ist der Körper gegen den Gegenstand gedreht
+local function bodyOf(own, name, common, aim)
   if own.data then return JSON.decode(own.data) end
-  local plate, parts = plateOf(own, not common and name or nil), Limbs.children(own)
-  if plate and state.own[GROUND .. name] then parts[#parts + 1] = Limbs.ground(state.own[GROUND .. name], own) end
+  local plate, parts = plateOf(own, not common and name or nil), Limbs.children(own, nil, nil, aim)
+  if plate and state.own[GROUND .. name] then parts[#parts + 1] = Limbs.ground(state.own[GROUND .. name], own, aim) end
   return { Name = "Custom_Model", CustomMesh = { MeshURL = plate and plate.mesh or own.mesh, DiffuseURL = plate and plate.image or own.image, NormalURL = "", ColliderURL = own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 1,
     CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = parts }
 end
 
 --- Körper eines Zwillings: alles vom Original, nur besteht das Netz aus Einzelteilen. plate = statt der grauen Scheibe des Mods steht er auf diesem
 --- Plättchen; Felsen oder Kristalle, die bei der Miniatur auf dem Boden liegen, kommen als eigenes Teil dazu
-local function twinOf(own, was, tint, plate)
+local function twinOf(own, was, tint, plate, aim)
   local body = {}
   for k, v in pairs(was) do body[k] = v end
   body.CustomMesh = {}
   for k, v in pairs(was.CustomMesh or {}) do body.CustomMesh[k] = v end
   body.CustomMesh.MeshURL = own.mesh
-  body.ChildObjects = Limbs.children(own, was.CustomMesh or {}, tint)
+  body.ChildObjects = Limbs.children(own, was.CustomMesh or {}, tint, aim)
   if plate then
     body.CustomMesh.MeshURL, body.CustomMesh.DiffuseURL, body.CustomMesh.NormalURL = plate.mesh, plate.image, ""
     body.CustomMesh.CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }
-    for _, mesh in ipairs(plate.parts or {}) do table.insert(body.ChildObjects, Limbs.relic(mesh, own, was.CustomMesh or {}, tint)) end
+    for _, mesh in ipairs(plate.parts or {}) do table.insert(body.ChildObjects, Limbs.relic(mesh, own, was.CustomMesh or {}, tint, aim)) end
   end
   return body
 end
@@ -758,30 +792,40 @@ local function exchange(o, kind, look, again)
   local guid, p, notes = o.getGUID(), o.getPosition(), notesOf(o)
   local limb = Limbs.of(o)
   local old, floor = o.getData(), limb and p.y - limb.foot or bottom(o)
-  -- zwischen einem Original und seinem Zwilling (oder dessen neuer Fassung) ändern sich weder Lage noch Anzeige
-  local yaw, same = o.getRotation().y, look and look.twin and (not notes or notes.twin) or not look and notes and notes.twin
+  -- zwischen einem Original und seinem Zwilling (oder dessen neuer Fassung) ändern sich weder Lage noch Anzeige, und auch nicht, wenn ein Original nur
+  -- neu aufgestellt wird
+  local yaw, same = o.getRotation().y, look and look.twin and (not notes or notes.twin) or not look and (notes and notes.twin or not notes and again)
   local ok, saved = pcall(function() return o.call("onSave") end)
   if ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
 
   -- neuer Körper. renew = die Figur war schon eine aus dem Paket und bekommt nur ihre neue Fassung
-  local new, s, y, renew = {}, 1, p.y, false
+  local new, s, y, own, name = {}, 1, p.y, nil, nil
+  if look and look.model == "own" and not look.twin then own, name = ownOf(kind) end
+  local renew = again or own and notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
+  -- Wohin schaut sie danach? Besteht sie aus Einzelteilen, dreht sich ihr Körper auf dem Plättchen und der Gegenstand steht gerade
+  local limbed = look and (look.twin or own and own.rig and own.parts) and not Limbs.stiff()
+  local body = Limbs.body(o)
+  local model, was = yaw, body and body.aim or state.face[guid] or 0
+  if same or renew then model = yaw + was elseif look then model = (look.twin and F.heading(o) or firstLook(o, p)) + look.turn end
+  local angle = look and straight(limbed and yaw or model) or same and (notes and straight(model) or yaw) or notes and notes.angle or 180
+  local aim = limbed and (model - angle + 540) % 360 - 180 or 0
+  -- Ob das Spiel Modelle spiegelt, ist nur an einer Figur zu messen, deren Körper noch gerade auf dem Plättchen steht. Gedreht wird er dann gleich danach
+  local first = state.mirror and aim or 0
   if look then
-    if look.twin then new = twinOf(look.twin, notes and notes.rest or old, notes and notes.tint or old.ColorDiffuse, look.plate)
-    elseif look.model == "own" then local own, name = ownOf(kind) for k, v in pairs(bodyOf(own, name, look.common)) do new[k] = v end renew = notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
+    if look.twin then new = twinOf(look.twin, notes and notes.rest or old, notes and notes.tint or old.ColorDiffuse, look.plate, first)
+    elseif own then for k, v in pairs(bodyOf(own, name, look.common, first)) do new[k] = v end
     else new.Name = "rpg_" .. look.model end
     s = scaleOf(look, fit)
     if fit.sole then y = floor + fit.sole * s + 0.02 end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = s, scaleY = s, scaleZ = s }
   elseif again and not notes then
     for k, v in pairs(old) do new[k] = v end
-    same = true
   elseif notes then
     for k, v in pairs(notes.rest) do new[k] = v end
     new.Transform = { posX = p.x, posY = y, posZ = p.z, rotX = 0, rotY = 0, rotZ = 0, scaleX = notes.scale, scaleY = notes.scale, scaleZ = notes.scale }
   else
     return false
   end
-  renew = renew or again
   for k in pairs(OWN) do new[k] = old[k] end
   if not look and notes and notes.rest.States and not new.States then new.States = notes.rest.States end -- von einem älteren Würfel getauscht
   -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
@@ -824,7 +868,6 @@ local function exchange(o, kind, look, again)
   local summoned = uiOn(o.UI, "summonIcon") or F.summoned(guid)
   if summoned then new.XmlUI = new.XmlUI:gsub("(id=\"summonIcon\" active=\")%a*", function(a) return a .. "true" end, 1) end
 
-  local angle = (same or renew) and yaw or look and look.twin and yaw - (turned[guid] or 0) + look.turn or look and firstLook(o, p) + look.turn or notes and notes.angle or 180
   local hovering = hasTag(o, "Soft-Lock")
   Limbs.forget(guid)
   destroyObject(o)
@@ -832,12 +875,13 @@ local function exchange(o, kind, look, again)
   local limit = Time.time + 2
   repeat pause() until getObjectFromGUID(guid) == nil or Time.time > limit
   pause()
+  state.face[guid] = aim ~= 0 and aim or nil
   local made = build(new, { p.x, y, p.z }, angle)
   local good = made ~= nil
   Limbs.forget(guid)
   if not good then
     -- lieber wieder der alte Körper als gar keiner
-    old.GMNotes = old.GMNotes or ""
+    old.GMNotes, state.face[guid] = old.GMNotes or "", was ~= 0 and was or nil
     made = build(old, { p.x, p.y, p.z }, notes and notes.angle or 180)
     if made == nil then
       broadcastToAll(tx("fig_lost", { name = old.Nickname }), RED)
@@ -1006,7 +1050,7 @@ end
 --- Bewegliche Figuren an die Hand nehmen, sobald ihre Teile da sind
 function F.join(list)
   for _, o in ipairs(list) do
-    if not Limbs.of(o) and F.is3D(o) and not o.spawning then
+    if not Limbs.body(o) and F.is3D(o) and not o.spawning then
       local notes = notesOf(o)
       local id = notes and tostring(notes.model):match("^own([^+]+)")
       if id then for _, own in pairs(state.own) do if own.id == id then Limbs.attach(o, own.rig) break end end end
@@ -1041,7 +1085,11 @@ end
 function F.movable() return Limbs.count(), Limbs.stiff() end
 function F.again() Limbs.again() end
 function F.calm() Limbs.calm() end
+--- Die Haltung der Figuren für Mitspieler noch einmal senden; schneller, wenn gerade jemand dazugekommen ist
+function F.remind() Limbs.remind() end
+function F.joined() Limbs.hurry() end
 
+local askew = {} -- GUID -> Drehung des Gegenstands beim letzten Hinsehen
 local fresh = {} -- GUIDs, die noch einmal neu entstehen sollen, obwohl sie richtig aussehen
 --- Rechtsklick: alle Figuren einmal neu aufbauen, falls das Spiel an einer etwas verschluckt hat
 function F.renew() for _, f in ipairs(figuresOnTable()) do fresh[f.o.getGUID()] = true end end
@@ -1075,6 +1123,13 @@ function F.step()
       if look.model == "own" and not look.twin and plateOf(ownOf(f.kind)) then
         local tint = f.o.getColorTint()
         if bossRed(tint) then f.o.setColorTint(BOSS) elseif FH.on() and near3(tint, MOD_ELITE) then f.o.setColorTint(ELITE) end
+      end
+      -- hat ein Spieler den Gegenstand schräg gedreht oder kommt er so von einem älteren Würfel: gerade rücken, ihr Körper schaut weiter in dieselbe
+      -- Richtung. Zweimal hinsehen, vielleicht dreht er sich gerade noch
+      if Limbs.body(f.o) and not F.unsettled(f.o) then
+        local y = f.o.getRotation().y
+        if askew[guid] and math.abs((askew[guid] - y + 540) % 360 - 180) < 0.2 then F.square(f.o) end
+        askew[guid] = y
       end
     end
   end
@@ -1221,6 +1276,7 @@ function F.watch()
   local striker = victim and auto.who and not busy and auto.who or nil
   if striker and Time.time - (swungAt[victim.getGUID()] or -9) < 1.6 then striker = nil end -- mehrere Klicks sind ein Schlag
   if not state.motion then
+    F.join(list)
     if striker then try(answer, striker, victim) end
     return
   end
@@ -1366,7 +1422,7 @@ function F.change(kind, what)
   if what == "attack" then
     for _, f in ipairs(figuresOnTable()) do
       if f.kind == kind and F.is3D(f.o) then
-        local a, p = math.rad(f.o.getRotation().y - (turned[f.o.getGUID()] or 0)), f.o.getPosition()
+        local a, p = math.rad(F.heading(f.o)), f.o.getPosition()
         if not state.motion or not F.swing(f.o, p.x + math.sin(a), p.z + math.cos(a)) then swing(f.o, p.x + math.sin(a), p.z + math.cos(a)) end
       end
     end

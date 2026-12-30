@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.4. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.5. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -15,6 +15,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
 - It springs the traps and hazardous terrain that a monster walks into: damage and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted deals the trap damage of the scenario level. See [Traps with an effect of their own](#traps-with-an-effect-of-their-own).
 - It lets monsters summon other monsters and lets oozes split. It picks the hex by the rules and has the mod set up the figure, with the summon marker and the right hit points. For bosses it knows number and rank for 2, 3 and 4 characters. A summoned monster acts from the next round on.
+- It lays the traps that an ability card tells a monster to create: on the adjacent empty hex closest to an enemy, with the damage or the condition from the card. In Frosthaven it does the same with the obstacle and the water tile that some cards create, and it names the characters who suffer damage beside the new obstacle. Undo takes the pieces away again.
 - It puts shield and retaliate from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. Attack bonuses are not shown, the cube remembers them and adds them up. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
 - When a monster loots, the coins or loot tokens within its range leave the board. Treasure chests stay.
 - It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
@@ -29,7 +30,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - Draw the modifier cards and deal the damage of attacks.
 - Everything a character does in answer to an attack: shield, retaliate, armour and the like.
 - Tell the cube the effect of a trap that you have built, if it does something else than the trap damage of the scenario level.
-- Move figures that are pushed or pulled, and place traps and obstacles. The cube marks the right hexes.
+- Move figures that are pushed or pulled. The cube marks the right hexes.
 - Place what a boss summons by rules of its own, and monsters that the scenario text brings into play.
 - Remove killed monsters.
 - Apply the special rules of the scenario. The cube does not know them.
@@ -88,7 +89,11 @@ The mods note an effect only on traps that they place themselves. For traps that
 
 ## If the bar above a monster takes no clicks
 
-In Tabletop Simulator 2.0 the bar above a figure (hit points, conditions) can stop taking clicks after a script has moved the figure. This does not happen in the simulation, so the cube has several remedies and finds out for itself which one helps. If a bar is stuck, lift the monster, put it back on the same hex and enter the damage. The cube notices that and uses the next remedy from then on. "Health bar is stuck" in the context menu of the cube does the same at once. The remedies are:
+In Tabletop Simulator 2.0 the bar above a figure (hit points, conditions) seems to take no clicks while the figure stands at a slant, that is, turned to anything but a multiple of 90 degrees. Saved games point to that: a stuck figure stood at 120 degrees, and its bar worked again as soon as it stood straight. Older versions of the cube turned the whole figure towards its target.
+
+Since version 2.5 every figure that the cube moves stands straight. Figures with moving limbs turn their body on the base instead, figures in one piece turn in quarter steps. If a figure with moving limbs has been turned to a slant, the cube straightens it after a moment, and the body keeps looking the same way.
+
+This still has to prove itself in the real game, so the older remedies are still there. If a bar is stuck, lift the monster, put it back on the same hex and enter the damage. The cube notices that and uses the next remedy from then on. "Health bar is stuck" in the context menu of the cube does the same at once. The remedies are:
 
 1. The game sets every figure down once more after its turn.
 2. The monsters are carried to their hexes instead of walking.
@@ -110,6 +115,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **2.5** (30 December 2026): Every figure stands straight after its turn, because in Tabletop Simulator 2.0 the bar above a slanted figure seems to take no clicks. Figures with moving limbs turn their body on the base instead. Monsters lay the traps that their ability cards create, and in Frosthaven obstacles and water as well. In Gloomhaven, a separate line on an ability card (such as the trap of the Archers) now also counts when the attack before it does not happen. Players who join late see the limbs of all figures in the right place.
 - **2.4** (30 December 2026): The cube works exactly like 2.3, so there is no need to update. This version belongs to a new set of figures for our own table, the character classes of Frosthaven. Like all figures, they are not part of this repository.
 - **2.3** (30 December 2026): The rules are the same as in 2.2. The cube can now also replace miniatures that the mod delivers as sealed files, such as those of the six starting classes, with figures that move, on a base in the colour of the class. "Choose figures" brings the original back. Heavy figures swing their arms differently, and a figure may have more than two arms. The figures themselves were made for our own table and are not part of this repository, so without them nothing changes on the table.
 - **2.2** (30 December 2026): One switch, "Autoplay", replaces "Start monsters automatically" and "Pause after each monster". It is off at the start, also after an update. Monsters summon monsters and oozes split without your help. The effect of traps you build can be set with a right-click. Attack bonuses are no longer shown above the figures. The fix of 2.1 for bars that take no clicks was not enough, so there are several remedies now, and the cube finds out which one helps.

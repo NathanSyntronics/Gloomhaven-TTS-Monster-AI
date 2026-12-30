@@ -32,7 +32,7 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, auto = false, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {} }
+  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {}, face = {} }
 local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
 local TRAP, LAID, SPAWN = {}, {}, {} -- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua), Monster beschwören Monster (spawn.lua)
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
@@ -929,7 +929,7 @@ local restored = false -- Zustand gerade aus einem Spielstand übernommen, passt
 local function dropOldTable()
   if next(state.seen) == nil then return end
   for guid in pairs(state.seen) do if getObjectFromGUID(guid) ~= nil then return end end
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "boost", "perched", "summons", "called" }) do state[k] = {} end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "boost", "perched", "summons", "called", "face" }) do state[k] = {} end
   state.fresh, state.shown = true, nil
 end
 
@@ -2232,7 +2232,7 @@ function takeTurn(world, fig, group, force)
   showLines()
   fig.obj.highlightOn(GOLD, 6)
   lastMove = { fig = fig, pos = force and force.pos or fig.obj.getPosition(), start = fig.k, alternatives = {}, picks = {}, group = group, lat = world.lat, journal = journal,
-    facing = force and force.facing or fig.obj.getRotation().y, onTop = board.hex[fig.k] and board.hex[fig.k].obst }
+    facing = force and force.facing or F.heading(fig.obj), onTop = board.hex[fig.k] and board.hex[fig.k].obst }
 
   -- brought = diese Zustände laufen mit dem Ende dieses Zugs aus. guest = handelt nur im Zug eines anderen Monsters mit, oder hier geht ein
   -- unterbrochener Zug weiter; dann steht in group, was er bisher ergeben hat
@@ -2394,6 +2394,7 @@ function takeTurn(world, fig, group, force)
     return t
   end
   local handsOn, moved, silent, rank, victim, struck, walked = false, group.moved or 0, false, ctx.rank, nil, group.struck == true, fields(group.walked)
+  local laid, poured = nil, false -- Feld des eben gelegten Hindernisses (false = kein Platz dafür); das Wasser liegt schon oder findet keinen Platz
   --- Hier sind erst die Spieler dran. Der Rest des Zugs folgt auf Knopfdruck, mit frisch gelesenem Spielfeld. rest = was noch vor Aktion i + 1 kommt
   local function hold(rest, i)
     for n = i + 1, #actions do rest[#rest + 1] = actions[n] end
@@ -2429,7 +2430,14 @@ function takeTurn(world, fig, group, force)
   local function affected(text)
     if text:find("%(selbst%)") then return { fig } end
     local list = {}
-    if text:find("neben dem neuen Hindernis") then return nil end
+    if text:find("neben dem neuen Hindernis") then
+      if laid == nil then return nil end
+      local dist = laid and E.rangeFrom(board, laid) or {}
+      for _, f in ipairs(board.figs) do
+        if f.team ~= fig.team and f.team ~= "N" and not f.invisible and not f.dead and dist[f.k] == 1 then list[#list + 1] = f end
+      end
+      return list
+    end
     if text:find("an das Ziel angrenzen,") then
       if not victim then return nil end
       local dist = E.rangeFrom(board, victim.k)
@@ -2545,6 +2553,12 @@ function takeTurn(world, fig, group, force)
       local more = affected(t)
       local done = more and spread(more, conditionsIn(t)) or ""
       if done ~= "" then say("   " .. cardText(t) .. ": " .. listNames(more) .. done, GREEN) end
+    end
+    local spot, byHand = TRAP.lay(world, fig, main, victim)
+    if spot ~= nil then
+      if main:find("^Hindernis") then laid = spot elseif main:find("^Wasser") then poured = not byHand end
+      if byHand then handsOn = true end
+      return
     end
     local called = SPAWN.call(world, fig, main, victim)
     if called == "hand" then
@@ -2711,7 +2725,7 @@ function takeTurn(world, fig, group, force)
       tell(a.s)
       -- das Wasser muss erst liegen, bevor darin etwas erscheinen kann
       local after = actions[i + 1]
-      if a.s:find("^Wasser") and after and after.t == "text" and after.s:find("mit Wasser", 1, true) and not cancelled then
+      if a.s:find("^Wasser") and after and after.t == "text" and after.s:find("mit Wasser", 1, true) and not poured and not cancelled then
         say(tx("water_first"), GOLD)
         return hold({}, i)
       end
@@ -2926,7 +2940,7 @@ local function goBack(m, quiet)
   local p = m.fig.obj.getPosition()
   local function lookBack()
     if F.is3D(m.fig.obj) and m.facing then
-      F.face(m.fig.obj, m.facing, 0)
+      F.face(m.fig.obj, m.facing)
       F.shifted(m.fig.obj)
     end
   end
@@ -3518,6 +3532,9 @@ function onObjectPickUp(_, o)
   try(F.pickedUp, o)
 end
 function onObjectDrop(_, o) if o ~= nil then try(F.dropped, o) end end
+--- Wer dazukommt oder sich an einen Platz setzt, soll die Figuren in ihrer jetzigen Haltung sehen
+function onPlayerConnect() try(F.joined) end
+function onPlayerChangeColor() try(F.joined) end
 --- Vom Tisch genommen oder besiegt: nichts mehr über die Figur merken
 function onObjectDestroy(o)
   if o == nil or o == self then return end
@@ -3538,7 +3555,7 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "icons", "boost", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "icons", "boost", "face", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.flow = state.auto
   t.ready = F.ready() or nil
@@ -3560,7 +3577,7 @@ local function restore(t)
   state.auto, state.effects, state.random = t.flow == true, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "icons", "boost" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "icons", "boost", "face" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   for k in pairs(state.tend) do state.tend[k] = type(t.tend) == "table" and tonumber(t.tend[k]) or 0 end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
@@ -3603,6 +3620,8 @@ local function inherit(old)
       state.looks[kind] = look
     end
   end
+  -- wohin die Körper auf ihren Plättchen gerade schauen
+  if type(t.face) == "table" then state.face = t.face end
   nameCube()
   drawPanel()
   return true
@@ -3639,7 +3658,10 @@ function onLoad(saved)
   Wait.time(look, 3)
   addHotkey(tx("hotkey"), function() begin() end)
   timers[1] = Wait.time(tick, 1, -1)
-  timers[2] = Wait.time(function() try(F.watch) end, 0.5, -1)
+  timers[2] = Wait.time(function()
+    try(F.watch)
+    try(F.remind)
+  end, 0.5, -1)
   if state.demo then
     -- Vorführung: der Würfel steht mit ein paar Figuren auf einem leeren Tisch
     local told, tries = false, 0

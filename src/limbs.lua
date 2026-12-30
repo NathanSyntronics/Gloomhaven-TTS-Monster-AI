@@ -4,6 +4,9 @@
 -- Die Figuren des Pakets bestehen ab Ausgabe 4 aus Einzelteilen: Das Objekt selbst ist nur das Plättchen, Rumpf, Kopf, Arme, Beine, Waffen und
 -- Flügel sind angehängte Modelle. Das Skript setzt Lage und Drehung dieser Teile Bild für Bild (rig.lua rechnet die Haltungen aus). Wo das Spiel
 -- das nicht zulässt, bleiben die Figuren steif und werden als Ganzes bewegt (motion.lua).
+--
+-- Der Gegenstand selbst bleibt dabei immer gerade stehen (0, 90, 180 oder 270 Grad): Schaut eine Figur in eine andere Richtung, dreht sich ihr Körper
+-- auf dem Plättchen. Auf der Leiste eines schräg gedrehten Gegenstands kommen in Tabletop Simulator 2.0 keine Klicks an.
 -- ============================================================================
 
 local R = (function()
@@ -89,9 +92,9 @@ local function numberOf(size)
   return n >= 1 and n <= 60 and math.abs(k - n) < 0.35 and n or nil
 end
 
---- Die Teile einer Figur: { [Nummer] = Transform }, wie viele es sind und { [Nummer] = GameObject }
+--- Die Teile einer Figur: { [Nummer] = Transform }, wie viele es sind, { [Nummer] = GameObject } und { Transform dessen, was am Boden steht }
 local function collect(o, want)
-  local nodes, found, bodies, layer = {}, 0, {}, o.getChildren() or {}
+  local nodes, found, bodies, layer, grounds = {}, 0, {}, o.getChildren() or {}, {}
   for _ = 1, 2 do
     local all, loose, deeper, odd = {}, {}, {}, 0
     for _, go in ipairs(layer) do
@@ -106,7 +109,7 @@ local function collect(o, want)
         all[#all + 1] = part
         if math.abs(y - x) + math.abs(z - x) > 0.0006 then odd = odd + 1 end
         if n and n <= want and not nodes[n] then nodes[n], bodies[n], found = t, go, found + 1 else loose[#loose + 1] = part end
-      end
+      elseif x and tostring(go.name):find("Model") then grounds[#grounds + 1] = t end
       pcall(function() for _, g in ipairs(go.getChildren() or {}) do deeper[#deeper + 1] = g end end)
     end
     if found == want then break end
@@ -125,7 +128,7 @@ local function collect(o, want)
     if found > 0 or #deeper == 0 then break end
     layer = deeper
   end
-  return nodes, found, bodies
+  return nodes, found, bodies, grounds
 end
 
 --- Alle Kollisionskörper eines Teils
@@ -215,10 +218,11 @@ local function measureMirror(o)
 end
 local function mirror() return state.mirror or { x = -1, z = 1 } end
 
---- Teil k hinstellen; gesetzt wird nur, was sich merklich geändert hat
+--- Teil k hinstellen; gesetzt wird nur, was sich merklich geändert hat. f.aim = so weit ist der Körper auf seinem Plättchen gedreht
 local function fix(f, k, x, y, z, a, b, c, s1, s2, s3)
   local t, was = f.nodes[k], f.last[k]
   if not t then return end
+  if f.aim ~= 0 then x, z, b = x * f.cos + z * f.sin, z * f.cos - x * f.sin, b + f.aim end
   if not was then
     was = { 9, 9, 9, 999, 999, 999, 0, 0, 0 }
     f.last[k] = was
@@ -243,7 +247,6 @@ end
 local function numbers(f, st, t, skip)
   local m, list = mirror(), {}
   local out = R.out(f.rig, R.place(f.rig, R.finish(f.rig, st, t, f.sign), skip))
-  if f.spin then R.spin(out, f.spin * m.x * m.z) end
   for k = 1, #f.rig.parts do
     local n, q = 9 * k - 9, out[k]
     if q then
@@ -269,6 +272,18 @@ end
 
 --- Wie sich die Figur gerade regt, ausgerechnet
 local function breathe(f) apply(f, R.idle(f.rig, f.home, Time.time + f.shift, f.calm)) end
+
+--- Die augenblickliche Haltung noch einmal auf alle Teile übertragen, weil sich der Körper gedreht hat
+local function refresh(f) if f.calm > 0 then breathe(f) else apply(f, f.now) end end
+
+--- Richtung des Körpers auf seinem Plättchen festlegen, in Grad gegenüber dem Gegenstand
+local function setAim(f, aim)
+  aim = (aim + 180) % 360 - 180
+  if math.abs(aim) < 0.02 then aim = 0 end
+  f.aim, f.sin, f.cos = aim, math.sin(math.rad(aim)), math.cos(math.rad(aim))
+  state.face[f.guid] = aim ~= 0 and math.floor(aim * 100 + 0.5) / 100 or nil
+  for _, t in ipairs(f.grounds) do pcall(put, t, "localEulerAngles", 0, aim, 0) end
+end
 
 --- Aus der Ruhe heraus etwas anderes beginnen: von der augenblicklichen Haltung aus, damit nichts springt
 local function waken(f)
@@ -335,12 +350,6 @@ local function rest(f, now, may)
     far = math.min(1, dt / 1.2 / (1 - calm))
     calm = math.min(1, calm + dt / 1.2)
   end
-  if f.spin then
-    if not may then return nil end
-    f.calm = calm
-    breathe(f)
-    return true
-  end
   local l = f.loop
   if not l then
     l = loopOf(f)
@@ -356,6 +365,7 @@ local function rest(f, now, may)
     local n, was, t = 9 * k - 9, last[k], nodes[k]
     local x, y, z = a[n + 1] + w[n + 1] * u, a[n + 2] + w[n + 2] * u, a[n + 3] + w[n + 3] * u
     local p, q, r = a[n + 4] + w[n + 4] * u, a[n + 5] + w[n + 5] * u, a[n + 6] + w[n + 6] * u
+    if f.aim ~= 0 then x, z, q = x * f.cos + z * f.sin, z * f.cos - x * f.sin, q + f.aim end
     if far < 1 then
       local dp, dq, dr = near(p - was[4]), near(q - was[5]), near(r - was[6])
       if math.abs(dp) + math.abs(dq) + math.abs(dr) < 70 then p, q, r = was[4] + dp * far, was[5] + dq * far, was[6] + dr * far end
@@ -460,16 +470,19 @@ end
 --- Neuer Versuch, wenn die Spieler den Schalter wieder auf bewegliche Glieder stellen
 function Limbs.again() stiff, asked, way = false, {}, 1 end
 
---- Bewegliche Figur zu einem Objekt oder nil
-function Limbs.of(o)
-  if o == nil or not state.motion or not state.limbs then return nil end
-  local f = figs[o.getGUID()]
+--- Figur, deren Körper sich auf dem Plättchen drehen lässt, oder nil. Das geht auch, wenn die Animationen abgeschaltet sind
+function Limbs.body(o)
+  local f = o ~= nil and figs[o.getGUID()] or nil
   return f and f.o == o and f or nil
 end
+--- Sollen sich Arme und Beine bewegen?
+local function alive() return state.motion and state.limbs end
+--- Bewegliche Figur zu einem Objekt oder nil
+function Limbs.of(o) return alive() and Limbs.body(o) or nil end
 
 --- Aus einer Figur mit Einzelteilen eine bewegliche machen. text = Skelett in Textform
 function Limbs.attach(o, text)
-  if stiff or not state.motion or not state.limbs or not text or text == "" then return nil end
+  if stiff or not text or text == "" then return nil end
   local guid = o.getGUID()
   local f = figs[guid]
   if f and f.o == o then return f end
@@ -486,19 +499,20 @@ function Limbs.attach(o, text)
   end
   a.n, a.next = a.n + 1, Time.time + 0.4 + 0.25 * a.n
   local rig = rigOf(text)
-  local ok, nodes, found, bodies = pcall(collect, o, #rig.parts)
+  local ok, nodes, found, bodies, grounds = pcall(collect, o, #rig.parts)
   if not ok or found < #rig.parts then
     if a.n > 5 then describe(o, ok and found or 0, #rig.parts) end
     return nil
   end
   f = { bodies = bodies, looks = 0, look = 0 }
   if not loosen(f, o) or not form and not probe(nodes[1]) then return Limbs.giveUp() end
-  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, kind = R.kindOf(rig), nodes = nodes, last = {}, home = R.home(rig), now = R.home(rig), mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
+  f = { bodies = bodies, looks = 1, look = Time.time + 0.5, o = o, guid = guid, rig = rig, grounds = grounds, aim = 0, kind = R.kindOf(rig), nodes = nodes, last = {}, home = R.home(rig), now = R.home(rig), mood = "", sign = { stars = 0, bonds = 0 }, want = { stars = 0, bonds = 0 }, shift = math.random() * R.LOOP, drawn = 0, calm = 0 }
   asked[guid], figs[guid] = nil, f
   -- Höhe des Bezugspunkts über dem Boden: jetzt messen, denn schlägt sie zu, zählen auch die Fühler ihrer Arme und Beine zu ihren Maßen
   f.foot = math.max(0, math.min(1.5, o.getPosition().y - bottom(o)))
   describe(o, found, #rig.parts)
-  measureMirror(o)
+  if not state.face[guid] or not state.mirror then measureMirror(o) end
+  setAim(f, state.face[guid] or 0)
   if state.down[guid] then f.down, f.home = true, f.kind.stance(rig, "down") end
   try(apply, f, f.home)
   Limbs.run()
@@ -526,9 +540,31 @@ function Limbs.mood(f, name, stars, bonds)
   if not f.clip and not f.walking then Limbs.play(f, { { 0 }, { 1, f.home } }, 0.45) end
 end
 
+--- Körper sofort in eine Richtung stellen (Grad gegenüber dem Gegenstand)
+function Limbs.aim(f, aim)
+  f.turning = nil
+  setAim(f, aim)
+  if not f.walking and not f.clip then try(refresh, f) end
+end
+--- Körper dorthin drehen; ohne Animationen steht er sofort so da
+function Limbs.turn(f, aim, seconds)
+  local by = (aim - f.aim + 540) % 360 - 180
+  if math.abs(by) < 0.1 then f.turning = nil return end
+  if not state.motion then return Limbs.aim(f, aim) end
+  f.turning = { from = f.aim, by = by, since = Time.time, time = seconds or 0.12 + math.abs(by) / 600 }
+  Limbs.run()
+end
+local function veer(f)
+  local t = f.turning
+  local u = math.min(1, (Time.time - t.since) / t.time)
+  setAim(f, t.from + t.by * u * u * (3 - 2 * u))
+  if u >= 1 then f.turning = nil end
+  if not f.clip and not f.walking and not f.drag then refresh(f) end
+end
+
 --- Richtung im Raum in die Richtungen der Figur umrechnen
 local function toFigure(f, ux, uz)
-  local a, m = math.rad(f.o.getRotation().y), mirror()
+  local a, m = math.rad(f.o.getRotation().y + f.aim), mirror()
   return R.into(f.rig, m.x * (ux * math.cos(a) - uz * math.sin(a)), m.z * (ux * math.sin(a) + uz * math.cos(a)))
 end
 
@@ -579,41 +615,39 @@ end
 function Limbs.carry(f, front)
   if f.down or f.walking then return end
   local p = f.o.getPosition()
-  local yaw = f.o.getRotation().y - front
   waken(f)
-  f.clip = nil
-  f.drag = { x = p.x, z = p.z, front = front, body = yaw + (f.spin or 0), way = 0, w = 0, speed = 0, still = false }
+  f.clip, f.turning = nil, nil
+  f.drag = { x = p.x, z = p.z, front = front, root = f.o.getRotation().y, start = f.aim, way = 0, w = 0, speed = 0, still = false }
   Limbs.run()
 end
---- Losgelassen. yaw = dorthin dreht sich gleich der ganze Gegenstand, nil = er bleibt, wie er ist
+--- Losgelassen. yaw = in diese Richtung schaut sie jetzt, nil = wie vorher
 function Limbs.release(f, yaw)
   local d = f.drag
-  if d then d.yaw, d.freed, d.last = yaw, d.freed or Time.time, yaw and Time.time + 2 or nil end
+  if d then d.yaw, d.freed = yaw, d.freed or Time.time end
 end
 local function pulled(f, dt)
   local d = f.drag
-  local p, facing = f.o.getPosition(), f.o.getRotation().y - d.front
+  local p, root = f.o.getPosition(), f.o.getRotation().y
   local dx, dz = p.x - d.x, p.z - d.z
   local far = math.sqrt(dx * dx + dz * dz) / HEX_W
   d.x, d.z = p.x, p.z
   if far > 2.5 or d.freed then far = 0 end -- umgesetzt, nicht gezogen
   d.speed = d.speed + (far / math.max(dt, 0.005) - d.speed) * math.min(1, 12 * dt)
   local moving = d.speed > 0.4
+  -- dreht der Spieler die Figur in der Hand, dreht sich ihr Körper einfach mit
+  if math.abs((root - d.root + 540) % 360 - 180) > 4 then d.root, d.yaw = root, nil end
   if moving and far > 0.008 then d.yaw = math.deg(math.atan2(dx, dz)) end
-  if d.last and Time.time > d.last then d.yaw, d.last = nil, nil end
   d.w = math.max(0, math.min(1, d.w + (moving and 7 or -7) * dt))
   d.way = d.way + math.min(far, 2.6 * dt)
   -- der Körper dreht sich mit begrenzter Geschwindigkeit
-  local off = ((d.yaw or facing) - d.body + 540) % 360 - 180
-  d.body = d.body + math.max(-600 * dt, math.min(600 * dt, off))
-  local spin = (d.body - facing + 540) % 360 - 180
-  local same = math.abs(spin - (f.spin or 0)) < 0.2 and d.w == 0 and d.still
-  f.spin = spin
-  if d.freed and d.w == 0 and math.abs(spin) < 1.5 and Time.time - d.freed > 1.3 then
-    f.drag, f.spin = nil, nil
+  local off = ((d.yaw and d.yaw + d.front - root or d.start) - f.aim + 540) % 360 - 180
+  local turned = math.abs(off) > 0.1
+  if turned then setAim(f, f.aim + math.max(-600 * dt, math.min(600 * dt, off))) end
+  if d.freed and d.w == 0 and not turned then
+    f.drag = nil
     return Limbs.play(f, { { 0 }, { 1, f.home } }, 0.15)
   end
-  if f.clip or same then return end
+  if f.clip or d.w == 0 and d.still and not turned then return end
   d.still = d.w == 0
   local st = d.w > 0 and f.kind.walk(f.rig, f.home, d.way * (PACE[f.rig.style.move or f.rig.style.walk or ""] or 1)) or f.home
   try(apply, f, d.w > 0 and d.w < 1 and R.blend(f.rig, f.home, st, d.w) or st)
@@ -663,9 +697,11 @@ function Limbs.step()
     if f.o == nil then figs[guid] = nil else
       any = true
       if f.looks < 8 and now >= f.look then due = f f.firm = nil end
-      local grows = signs(f, dt)
+      if f.turning then try(veer, f) end
+      local grows = alive() and signs(f, dt)
       if f.drag then try(pulled, f, dt) end
-      if f.clip then acting[#acting + 1] = f
+      if not alive() then -- hier dreht sich höchstens der Körper
+      elseif f.clip then acting[#acting + 1] = f
       elseif not f.walking and not f.drag then
         if grows then try(breathe, f)
         elseif not f.down and (state.idle or f.mood == "stun" or f.mood == "bound") then idle[#idle + 1] = f end
@@ -727,15 +763,40 @@ function Limbs.run()
   Wait.frames(frame, 1)
 end
 
---- Alles in Ruhehaltung (Animationen abgeschaltet)
+--- Alles in Ruhehaltung (Animationen abgeschaltet). In welche Richtung jeder schaut, steht in state.face
 function Limbs.rest()
   for _, f in pairs(figs) do
+    if f.turning then setAim(f, f.turning.from + f.turning.by) f.turning = nil end
     f.sign = { stars = 0, bonds = 0 }
     if f.o ~= nil then pcall(apply, f, R.home(f.rig)) end
   end
   figs, asked = {}, {}
 end
 function Limbs.forget(guid) figs[guid], asked[guid] = nil, nil end
+
+-- Mitspieler bekommen jede Bewegung eines Teils einzeln geschickt. Wer erst später dazukam oder eine Figur gerade noch lud, hat welche verpasst: Bei ihm
+-- schaute dann vielleicht der Rumpf woandershin als die Beine. Deshalb setzt der Würfel in Ruhe reihum alle Teile einer Figur noch einmal
+local EVERY, soon, hurry, company = 2, 0, 0, { at = -99, any = false }
+--- Jemand ist dazugekommen: eine Weile lang schneller herumgehen, bis auch er alles geladen hat
+function Limbs.hurry() hurry, company.at = Time.time + 240, -99 end
+function Limbs.remind()
+  local now = Time.time
+  if now < soon then return end
+  soon = now + (now < hurry and 0.4 or EVERY)
+  if now - company.at > 5 then
+    local ok, n = pcall(function() return #Player.getPlayers() end)
+    company.at, company.any = now, ok and n > 1
+  end
+  if not company.any then return end
+  local f = nil
+  for _, x in pairs(figs) do
+    if x.o ~= nil and not x.o.spawning and not (x.clip or x.walking or x.drag or x.turning) and (not f or (x.sent or 0) < (f.sent or 0)) then f = x end
+  end
+  if not f then return end
+  f.sent, f.last = now, {}
+  for _, t in ipairs(f.grounds) do pcall(put, t, "localEulerAngles", 0, f.aim, 0) end
+  refresh(f)
+end
 
 -- ---------------------------------------------------------------- Teile im Spielstand
 
@@ -754,7 +815,15 @@ local function childOf(k, part, own, was, tint, solid)
       CustomShader = was and was.CustomShader or { SpecularColor = white, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = not was or was.CastShadows == true },
     LuaScript = "", LuaScriptState = "", XmlUI = "" }
 end
-function Limbs.children(own, was, tint)
+--- Ein Teil als Daten um die Mitte des Plättchens drehen
+local function aimed(part, aim)
+  local t, a = part.Transform, math.rad(aim or 0)
+  t.posX, t.posZ = t.posX * math.cos(a) + t.posZ * math.sin(a), t.posZ * math.cos(a) - t.posX * math.sin(a)
+  t.rotY = t.rotY + (aim or 0)
+  return part
+end
+--- aim = in diese Richtung schaut der Körper von Anfang an
+function Limbs.children(own, was, tint, aim)
   if not own.rig or not own.parts then return nil end
   local list, rig = {}, rigOf(own.rig)
   local ghost, still = not was and rig.style.ghost, not was and R.still(rig)
@@ -769,14 +838,15 @@ function Limbs.children(own, was, tint)
       t.posX, t.posY, t.posZ = q.x * m.x, q.y, q.z * m.z
       t.rotX, t.rotY, t.rotZ = R.euler(q.q, m.x, m.z)
     end
+    aimed(list[k], aim)
   end
   return list
 end
 
 --- Was bei einer Figur fest auf dem Boden steht (Nest, Untergestell, Schlangenleib): ein Teil in Originalgröße, das sich nie bewegt
-function Limbs.ground(what, own) return childOf(0, what.mesh, { image = what.image, speck = own.speck, solid = own.solid }) end
+function Limbs.ground(what, own, aim) return aimed(childOf(0, what.mesh, { image = what.image, speck = own.speck, solid = own.solid }), aim) end
 --- Dasselbe bei einer Miniatur des Mods, mit ihrem Bild und ihrer Farbe
-function Limbs.relic(mesh, own, was, tint) return childOf(0, mesh, own, was, tint) end
+function Limbs.relic(mesh, own, was, tint, aim) return aimed(childOf(0, mesh, own, was, tint), aim) end
 
 --- Adressen der Teile einer Vorlage: Liste für own.parts und Kollisionskörper der Teile; nil = die Vorlage ist unvollständig
 function Limbs.read(o, text)
@@ -821,7 +891,10 @@ function Limbs.show(f, pause)
   end)
   at(1.5, function() Limbs.attack(f, false, 0.95) end)
   if f.rig.style.ranged then at(1.5, function() Limbs.attack(f, true, 0.95) end) end
-  at(1.4, function() Limbs.hit(f, -math.sin(math.rad(f.o.getRotation().y)) * mirror().z, -math.cos(math.rad(f.o.getRotation().y)) * mirror().z, 0.65) end)
+  at(1.4, function()
+    local a = math.rad(f.o.getRotation().y + f.aim)
+    Limbs.hit(f, -math.sin(a) * mirror().z, -math.cos(a) * mirror().z, 0.65)
+  end)
   at(3.6, function() Limbs.mood(f, "stun", true, false) end)
   at(2.6, function() Limbs.mood(f, "disarm", false, false) end)
   at(2.6, function() Limbs.mood(f, "bound", false, true) end)

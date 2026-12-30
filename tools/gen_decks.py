@@ -171,6 +171,8 @@ def attack(a,out):
             elif w=='enemyOneAll': o['one']=True
             elif w.startswith('enemiesRange:'): o['all']=int(w.split(':')[1]) if w.split(':')[1] else 0
         elif t=='custom' and re.search(r'giant-viper\.1|hound\.1',s['value']): o['flank']=2
+        # a line of its own on the card: it happens even if the attack does not
+        elif t=='custom' and re.search(r'ancient-artillery\.1|archer\.1|giant-viper\.2|night-demon\.1',s['value']): post.append(custom(s['value']))
         elif t=='custom': notes.append(custom(s['value']))
         elif t=='summon': post.append(text(s))
         elif t=='sufferDamage': post.append(text(s))

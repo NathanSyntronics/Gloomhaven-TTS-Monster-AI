@@ -2,6 +2,7 @@
 -- FALLEN, GEFÄHRLICHES GELÄNDE UND BEUTE
 -- ============================================================================
 -- Betritt ein Monster ein solches Feld, wirkt es zuerst. Erst danach geht der Zug weiter, falls das Monster dann noch kann.
+-- Manche Karten lassen ein Monster selbst eine Falle legen, in Frosthaven auch ein Hindernis oder Wasser.
 do -- eigener Block: Lua erlaubt nur 200 lokale Namen auf einmal
 
 --- Wirkung einer Falle, wie der Mod sie auf ihr vermerkt: Liste aus { name, n }, der Schaden zuerst. Leer: die Falle verrät nichts
@@ -210,6 +211,147 @@ function TRAP.menus()
       end
     end
   end
+end
+
+-- ---------------------------------------------------------------- Monster legen Fallen, Hindernisse und Wasser
+
+-- Was die Karten nennen: Muster, Art des Teils und seine Namen in Gloomhaven Enhanced und Frosthaven Enhanced
+local PIECES = {
+  { "^Falle %((.-)%)", "trap", "Bear Trap", "Bear Trap" },
+  { "^Hindernis %(1 Feld%)", "obstacle", nil, "Ice Pillar" },
+  { "^Wasser %(1 Feld%)", "difficult-terrain", nil, "Water" },
+}
+-- Eine Falle sieht aus, wie sie wirkt; und ein Feuerdämon legt kein Fangeisen aus
+local GAS, SPIKES = { "Poison Gas", "Poison Trap" }, { "Spike Trap", "Spike Pit Trap" }
+local THORNY = { ["Flame Demon"] = true }
+local TRAP_TYPE = 7 -- so heißen Fallen in der Schnittstelle von Gloomhaven Enhanced
+local TILE = 0.113  -- so dick ist dort das Plättchen unter einer Falle, gemessen wird an seiner Oberseite
+
+--- "3 Schaden, Poison" -> { Damage = 3, Poison = 1 }, nil: Der Text nennt eine Wirkung, die der Würfel nicht kennt
+local function wanted(text)
+  local want = {}
+  for part in (text:gsub(" %+ ", ", ") .. ", "):gmatch("(.-), ") do
+    local n = tonumber(part:match("^(%d+) Schaden$"))
+    if n then want.Damage = n elseif IS_CONDITION[part] then want[part] = 1 else return nil end
+  end
+  return want
+end
+
+--- Ein Teil aus der Schachtel "Overlays" von Frosthaven Enhanced, so wie der Mod selbst es aufstellt: flach oder plastisch, je nach Einstellung
+local function fromBox(kind, name, p, want)
+  local box, data = getObjectFromGUID("map.overlays"), nil
+  for _, d in ipairs(box and box.getData().ContainedObjects or {}) do if d.Nickname == name then data = d end end
+  if not data then return end
+  local solid = data.States and (data.States[2] or data.States["2"])
+  local ok, use = pcall(function() return Global.call("api_options_getValue", { "setup.use3D" }) end)
+  local state = { type = kind, conditions = {} }
+  if want.Damage then state.conditions[1] = { name = "Damage", value = want.Damage } end
+  for c, n in pairs(want) do if c ~= "Damage" then state.conditions[#state.conditions + 1] = { name = c, value = n } end end
+  local text = JSON.encode(state)
+  -- die Marke "Scenario Piece" tragen alle Teile eines Szenarios: Räumt der Mod es ab, verschwindet auch dieses
+  for _, d in ipairs({ data, solid }) do
+    d.LuaScriptState, d.Tags = text, d.Tags or {}
+    d.Tags[#d.Tags + 1] = "Scenario Piece"
+  end
+  if solid and ok and type(use) == "table" and use.other then
+    data.States = nil
+    solid.States = { [1] = data }
+    data = solid
+  end
+  data.Locked = true
+  spawnObjectData({ data = data, position = p, rotation = { 0, 180, 0 } })
+end
+
+--- Warten, bis das neue Teil auf dem Feld liegt und seine Wirkung trägt. old = Teile, die es schon vorher gab
+local function lying(name, p, old, want)
+  local limit, since = Time.time + 12, nil
+  while Time.time < limit do
+    for _, tag in ipairs({ "Trap", "Signal Loading", "Terrain" }) do
+      for _, o in ipairs(getObjectsWithTag(tag)) do
+        if not old[o.getGUID()] and trim(o.getName()) == name and not o.spawning and not isContainer(o) then
+          local q = o.getPosition()
+          if (q.x - p[1]) ^ 2 + (q.z - p[3]) ^ 2 < 0.25 then
+            since = since or Time.time
+            local open = 0
+            for c, n in pairs(want) do open = open + n end
+            for _, e in ipairs(effectsOf(o)) do open = open - (want[e.name] and math.min(e.n, want[e.name]) or 0) end
+            if open <= 0 then return o end
+            -- der Mod hat die Wirkung nicht eingetragen: selbst nachholen
+            if Time.time - since > 4 then
+              pcall(write, o, want)
+              pause()
+              return o
+            end
+          end
+        end
+      end
+    end
+    pause()
+  end
+end
+
+--- Ein Teil hinlegen. Rückgabe: Objekt oder nil, wenn der Mod es nicht hergibt
+local function put(world, k, kind, name, want)
+  if not name then return nil end
+  local x, z = hexToWorld(world.lat, E.unkey(k))
+  local base, thick = world.lat.y or TOP, FH.on() and 0 or TILE
+  local p, old = { x, (groundAt(self, x, z, base) or base - thick) + thick, z }, {}
+  for _, tag in ipairs({ "Trap", "Signal Loading", "Terrain" }) do for _, o in ipairs(getObjectsWithTag(tag)) do old[o.getGUID()] = true end end
+  local ok = pcall(function()
+    if FH.on() then return fromBox(kind, name, p, want) end
+    local list = {}
+    for c in pairs(want) do if c ~= "Damage" then list[#list + 1] = c end end
+    Global.call("api_component_spawnElement", { { element = { type = TRAP_TYPE, name = name, damage = want.Damage, conditions = list },
+      placement = { position = { x = p[1], y = p[2], z = p[3] }, rotation = { x = 0, y = world.lat.flat and 0 or 30, z = 0 } } } })
+  end)
+  local new = ok and lying(name, p, old, want) or nil
+  if not new then return nil end
+  local guid = new.getGUID()
+  journal[#journal + 1] = { own = true, undo = function()
+    local o = getObjectFromGUID(guid)
+    if o ~= nil then destroyObject(o) end
+    pause()
+  end }
+  return new
+end
+
+--- Eine Karte lässt das Monster etwas hinlegen, möglichst nah an einem Gegner. Rückgabe: Feld (false = kein Platz oder abgebrochen) und true, wenn die
+--- Spieler es selbst hinlegen müssen; nil = Davon handelt der Text nicht, oder die Zustände macht ihr von Hand
+function TRAP.lay(world, fig, text, victim)
+  local kind, name, want = nil, nil, {}
+  for _, x in ipairs(PIECES) do
+    local effect = text:match(x[1])
+    if effect then
+      kind, name = x[2], FH.on() and x[4] or not FH.on() and x[3] or nil
+      if kind == "trap" then want = wanted(effect) end
+      if want and kind == "trap" then
+        if want.Poison then name = GAS[FH.on() and 2 or 1] elseif THORNY[fig.type] then name = SPIKES[FH.on() and 2 or 1] end
+      end
+    end
+  end
+  if not kind or not want or not state.effects then return nil end
+  local free = E.emptyNear(world.board, fig, text:find("an das Ziel angrenzend") and victim and victim.k or nil)
+  if #free == 0 then
+    say(tx("place_none"), GREY)
+    return false
+  end
+  local what = kind == "trap" and tx("lay_trap", { list = listOf(want) }) or tx(kind == "obstacle" and "lay_rock" or "lay_water")
+  local options, fields = onHexes(world.lat, free)
+  local pick = decide(free, tx("ask_lay", { name = fig.name, what = what }), options, fields)
+  if not pick then return false end -- abgebrochen
+  local k = free[pick]
+  local h = world.board.hex[k]
+  actionLines[#actionLines + 1] = hexOutline(world.lat, k, GREEN, 0.75, 0.1, solids())
+  showLines()
+  local new = put(world, k, kind, name, want)
+  -- für den Rest dieses Zugs liegt es schon auf dem Spielbrett
+  if kind == "trap" then h.trap, h.pieces = true, new and { new } or nil elseif kind == "obstacle" then h.obst = true else h.diff, h.water = true, true end
+  if new then
+    say(tx("laid", { name = fig.name, what = what, tie = #free > 1 and state.random and tx("tie_hexes", { n = #free }) or "" }), GREEN)
+    return k, false
+  end
+  say(tx("lay_hand", { what = what }), GOLD)
+  return k, true
 end
 
 -- ---------------------------------------------------------------- Beute

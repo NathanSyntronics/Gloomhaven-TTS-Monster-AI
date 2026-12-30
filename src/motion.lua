@@ -126,6 +126,7 @@ local function vitals(o)
   add("ui loading", function() return o.UI.loading end)
   add("frame", function() return o.UI.getAttribute("Frame", "rotation") end)
   add("yaw", function() return math.floor(o.getRotation().y * 10 + 0.5) / 10 end)
+  add("aim", function() return state.face[o.getGUID()] or 0 end)
   for _, name in ipairs({ "isKinematic", "useGravity", "detectCollisions", "constraints" }) do add(name, function() return o.getComponent("Rigidbody").get(name) end) end
   pcall(function()
     for _, c in ipairs(o.getComponents()) do
@@ -298,15 +299,17 @@ local function advance()
   return driving
 end
 
+--- Was zu einer Bewegung dazugehört, ohne die Figur selbst zu verschieben
+local function quietly(o, what)
+  for _, e in ipairs(what.events or {}) do Wait.time(function() if o ~= nil then try(e.fn) end end, e.at * what.time) end
+  Wait.time(function() if o ~= nil and what.done then try(what.done) end end, what.time)
+  return true
+end
+
 --- Bewegung beginnen. what = { path, time, keep = Endhaltung bleibt, events = { { at, fn }, ... }, done, radius = Nachbarn in diesem Umkreis festhalten }
 local function start(o, what)
   if o == nil or o.held_by_color ~= nil or o.spawning then return false end
-  if F.gentle() then
-    -- hier setzt der Würfel nichts Bild für Bild: Es bleibt bei dem, was sonst noch dazugehört
-    for _, e in ipairs(what.events or {}) do Wait.time(function() if o ~= nil then try(e.fn) end end, e.at * what.time) end
-    Wait.time(function() if o ~= nil and what.done then try(what.done) end end, what.time)
-    return true
-  end
+  if F.gentle() then return quietly(o, what) end -- hier setzt der Würfel nichts Bild für Bild
   local guid = o.getGUID()
   finish(guid)
   local p, r = o.getPosition(), o.getRotation()
@@ -393,7 +396,8 @@ function F.walk(o, stops, style)
   local p, r, guid = o.getPosition(), o.getRotation(), o.getGUID()
   finish(guid)
   local is3D, turn = F.is3D(o), turned[guid] or 0
-  local limb = Limbs.of(o)
+  -- body: der Körper dreht sich auf seinem Plättchen, der Gegenstand selbst bleibt gerade
+  local limb, body = Limbs.of(o), Limbs.body(o)
   local base = { x = p.x, y = p.y, z = p.z, yaw = r.y, h = limb and limb.foot or math.max(0, math.min(1.5, p.y - bottom(o))) }
   -- Etappen: über besetzte Felder und Hindernisse geht es in einem Satz, ein Flug ist eine einzige
   local legs, from, over = {}, { x = p.x, y = p.y, z = p.z }, false
@@ -426,9 +430,10 @@ function F.walk(o, stops, style)
       high = math.min(high, 6)
     end
     local time = leap and ROUTE.leap + 0.1 * far + 0.05 * high or limb and ROUTE.stride * math.max(0.6, far / HEX_W) or ROUTE.walk
-    local yaw = is3D and angleTo(a, b.x, b.z) + turn or base.yaw
+    local yaw, aim, veer = is3D and angleTo(a, b.x, b.z) + turn or base.yaw, body and body.aim, 0
+    if body then yaw, veer = base.yaw, (yaw - base.yaw - aim + 540) % 360 - 180 end
     local spin = (yaw - base.yaw + 540) % 360 - 180
-    if is3D then frameTo(o, yaw) end
+    if is3D and not body then frameTo(o, yaw) end
     local since = Time.time
     while free do
       if o == nil then free = false break end
@@ -453,6 +458,7 @@ function F.walk(o, stops, style)
       end
       pose(o, base, { x = a.x + dx * go - base.x, z = a.z + dz * go - base.z, y = a.y + (b.y - a.y) * go + hop - base.y, yaw = spin * smooth(part(u, 0, 0.4)),
         lx = ux * tip + uz * sway, lz = uz * tip - ux * sway })
+      if body and veer ~= 0 then Limbs.aim(body, aim + veer * smooth(part(u, 0, 0.4))) end
       if limb then Limbs.stride(limb, way + go * far / HEX_W, math.min(1, (Time.time - begun) / 0.15)) end
       if u >= 1 then break end
       pause()
@@ -466,7 +472,7 @@ function F.walk(o, stops, style)
   walking[guid] = nil
   if o ~= nil and free then
     still(o)
-    if is3D then pcall(function() o.call("onRotate") end) end
+    if is3D and not body then F.square(o) end
     shifted(o)
   end
   return free
@@ -532,24 +538,28 @@ function F.swing(o, x, z, after)
   local dx, dz = x - p.x, z - p.z
   local far = math.max(0.1, math.sqrt(dx * dx + dz * dz))
   local ux, uz, spin = dx / far, dz / far, 0
+  local limb, body, own, ranged = Limbs.of(o), Limbs.body(o), clipOf(o, "attack"), far > FAR
   if F.is3D(o) then
     local yaw = angleTo(p, x, z) + (turned[guid] or 0)
-    spin = (yaw - o.getRotation().y + 540) % 360 - 180
-    if F.gentle() and math.abs(spin) > 1 then
-      F.face(o, angleTo(p, x, z))
-      spin = 0
+    if body then Limbs.turn(body, yaw - o.getRotation().y, 0.28)
+    else
+      spin = (yaw - o.getRotation().y + 540) % 360 - 180
+      if F.gentle() and math.abs(spin) > 1 then
+        F.face(o, angleTo(p, x, z))
+        spin = 0
+      else frameTo(o, yaw) end
     end
-    frameTo(o, yaw)
   end
-  local limb, own, ranged = Limbs.of(o), clipOf(o, "attack"), far > FAR
+  local function strike()
+    if ranged then shoot(o, x, z) end
+    if after then Wait.time(function() try(after) end, ranged and 0.16 + 0.045 * far or 0) end
+  end
   if limb then
-    -- das Plättchen dreht sich nur, den Schlag führen die Glieder
+    -- das Plättchen bleibt stehen, den Schlag führen die Glieder
     Limbs.attack(limb, ranged, 0.95)
-    return start(o, { path = function(u) return { yaw = spin * smooth(part(u, 0, 0.3)) } end, time = 0.95, events = { { at = 0.49, fn = function()
-      if ranged then shoot(o, x, z) end
-      if after then Wait.time(function() try(after) end, ranged and 0.16 + 0.045 * far or 0) end
-    end } }, done = function() if spin ~= 0 and o ~= nil then pcall(function() o.call("onRotate") end) end end })
+    return quietly(o, { time = 0.95, events = { { at = 0.49, fn = strike } } })
   end
+  local function done() if spin ~= 0 and o ~= nil then F.square(o) end end
   local reach = ranged and 0.06 or math.max(0.1, math.min(0.55, far - 0.95))
   -- wer eine eigene Angriffsanimation hat, dreht sich erst um und lehnt sich dann nur ein wenig hinein
   local t = own and { 0.24, 0.40, 0.52, 0.70 } or { 0.08, 0.38, 0.50, 0.62 }
@@ -567,12 +577,9 @@ function F.swing(o, x, z, after)
     end
     return { x = ux * s, z = uz * s, y = ranged and 0 or 0.12 * clamp(math.abs(s) / 0.3), yaw = spin * smooth(part(u, 0, own and 0.2 or 0.3)), lx = ux * a, lz = uz * a }
   end
-  local events = { { at = ranged and 0.46 or t[3], fn = function()
-    if ranged then shoot(o, x, z) end
-    if after then Wait.time(function() try(after) end, ranged and 0.16 + 0.045 * far or 0) end
-  end } }
+  local events = { { at = ranged and 0.46 or t[3], fn = strike } }
   if own then table.insert(events, 1, { at = 0.21, fn = own }) end
-  return start(o, { path = path, time = own and 1.25 or 0.85, radius = 2.4, events = events, done = function() if spin ~= 0 and o ~= nil then pcall(function() o.call("onRotate") end) end end })
+  return start(o, { path = path, time = own and 1.25 or 0.85, radius = 2.4, events = events, done = done })
 end
 
 -- ---------------------------------------------------------------- Treffer, Heilung, Tod
@@ -583,7 +590,7 @@ function F.hit(o, fx, fz)
   pcall(function() o.highlightOn({ 1, 0.12, 0.08 }, 0.45) end)
   local limb = Limbs.of(o)
   if limb then if limb.walking or limb.down then return end elseif not lively(o) then return end
-  local p, r = o.getPosition(), math.rad(o.getRotation().y - (turned[o.getGUID()] or 0))
+  local p, r = o.getPosition(), math.rad(F.heading(o))
   local ux, uz = -math.sin(r), -math.cos(r)
   if fx then
     local dx, dz = p.x - fx, p.z - fz
@@ -641,7 +648,7 @@ function F.fall(o, fx, fz)
   local guid, limb = o.getGUID(), Limbs.of(o)
   finish(guid)
   if not limb and not lively(o) then return end
-  local p, r = o.getPosition(), math.rad(o.getRotation().y - (turned[guid] or 0))
+  local p, r = o.getPosition(), math.rad(F.heading(o))
   local ux, uz = -math.sin(r), -math.cos(r)
   if fx and (p.x - fx) ^ 2 + (p.z - fz) ^ 2 > 0.04 then
     local far = math.sqrt((p.x - fx) ^ 2 + (p.z - fz) ^ 2)
@@ -694,7 +701,7 @@ function F.vanish(o)
   local guid = o.getGUID()
   Limbs.forget(guid)
   if playing[guid] then unpin(playing[guid].pins) end
-  playing[guid], walking[guid], state.air2[guid], state.down[guid], moods[guid], placed[guid], landing[guid] = nil, nil, nil, nil, nil, nil, nil
+  playing[guid], walking[guid], state.air2[guid], state.down[guid], moods[guid], placed[guid], landing[guid], state.face[guid] = nil, nil, nil, nil, nil, nil, nil, nil
 end
 
 -- ---------------------------------------------------------------- Zustände
@@ -711,7 +718,7 @@ function GESTURES.Stun(o, first)
 end
 --- Immobilize: reißt an unsichtbaren Fesseln
 function GESTURES.Immobilize(o, first)
-  local r = math.rad(o.getRotation().y - (turned[o.getGUID()] or 0))
+  local r = math.rad(F.heading(o))
   local ux, uz = math.sin(r), math.cos(r)
   start(o, { time = first and 1.2 or 0.9, path = function(u)
     local k = math.sin(math.pi * u)
@@ -721,7 +728,7 @@ function GESTURES.Immobilize(o, first)
 end
 --- Disarm: zuckt zurück und lässt dann den Kopf hängen
 function GESTURES.Disarm(o, first)
-  local r = math.rad(o.getRotation().y - (turned[o.getGUID()] or 0))
+  local r = math.rad(F.heading(o))
   local ux, uz = math.sin(r), math.cos(r)
   start(o, { time = first and 1.7 or 1.5, path = function(u)
     local a = first and -15 * smooth(part(u, 0, 0.1)) * (1 - smooth(part(u, 0.1, 0.35))) or 0

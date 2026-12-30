@@ -1,8 +1,8 @@
 D.decks = {
   ["Ancient Artillery"] = {
     C(46, false, A(-1,{dr=2})),
-    C(71, true, A(0,{note="Alle angrenzenden Gegner erleiden 2 Schaden"})),
-    C(71, true, A(0,{note="Alle angrenzenden Gegner erleiden 2 Schaden"})),
+    C(71, true, A(0), X("Alle angrenzenden Gegner erleiden 2 Schaden")),
+    C(71, true, A(0), X("Alle angrenzenden Gegner erleiden 2 Schaden")),
     C(37, false, X("Stoßen 1 (alle angrenzenden Gegner)"), A(-1,{area="et_tt",dr=-1})),
     C(37, false, X("Stoßen 1 (alle angrenzenden Gegner)"), A(-1,{area="ett_ttt_ett",dr=-1})),
     C(95, false, A(1)),
@@ -16,7 +16,7 @@ D.decks = {
     C(44, false, M(-1), A(1)),
     C(56, false, A(-1,{t=2})),
     C(68, true, A(1,{dr=1})),
-    C(14, false, M(-1), A(-1,{note="Falle (3 Schaden) in ein angrenzendes freies Hex legen, möglichst nah an einem Gegner"})),
+    C(14, false, M(-1), A(-1), X("Falle (3 Schaden) in ein angrenzendes freies Hex legen, möglichst nah an einem Gegner")),
     C(29, true, M(0), A(-1,{dr=1,cond={"Immobilize"}})),
   },
   ["Boss"] = {
@@ -95,7 +95,7 @@ D.decks = {
     C(11, false, X("Schild 1"), A(-1)),
     C(43, false, M(1,{jump=true}), A(-1,{all=1})),
     C(58, false, M(-1), A(1)),
-    C(58, false, M(1,{jump=true}), A(-1,{note="Alle Angriffe auf dieses Monster haben diese Runde Nachteil"})),
+    C(58, false, M(1,{jump=true}), A(-1), X("Alle Angriffe auf dieses Monster haben diese Runde Nachteil")),
     C(43, false, M(-1,{jump=true}), A(0,{t=2})),
     C(23, false, M(-1), A(-1,{cond={"Immobilize"}}), A(-1)),
   },
@@ -187,7 +187,7 @@ D.decks = {
     C(46, true, M(-1), A(1,{use={{el="dark",atk=2}}})),
     C(41, true, M(-1), A(1), X("Erzeugt Dunkelheit")),
     C(35, false, A(-1), A(-1,{pierce=2}), X("Verbraucht Licht: Curse (selbst)")),
-    C(15, false, M(0), A(-1,{note="Alle angrenzenden Gegner und Verbündeten erleiden 1 Schaden"}), X("Verbraucht ein beliebiges Element: Erzeugt Dunkelheit")),
+    C(15, false, M(0), A(-1), X("Alle angrenzenden Gegner und Verbündeten erleiden 1 Schaden"), X("Verbraucht ein beliebiges Element: Erzeugt Dunkelheit")),
   },
   ["Ooze"] = {
     C(36, false, M(1), A(-1)),
@@ -345,7 +345,7 @@ D.decks = {
     C(19, true, M(0), A(0,{flank=2})),
     C(72, false, A(-1,{pierce=2}), M(-2), A(-1,{pierce=2})),
     C(43, false, M(1,{jump=true}), A(-1,{all=1})),
-    C(58, false, M(1,{jump=true}), A(-1,{note="Alle Angriffe auf dieses Monster haben diese Runde Nachteil"})),
+    C(58, false, M(1,{jump=true}), A(-1), X("Alle Angriffe auf dieses Monster haben diese Runde Nachteil")),
     C(43, false, M(-1,{jump=true}), A(0,{t=2})),
     C(23, false, M(-1), A(-1,{cond={"Immobilize"}}), A(-1)),
   },
