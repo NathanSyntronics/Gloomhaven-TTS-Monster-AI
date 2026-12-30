@@ -258,6 +258,12 @@ end
 local function wanted(o, kind, notes)
   if not state.figures then return nil end
   local look = chosen(kind)
+  -- nur Helden stehen auf dem Plättchen ihrer Klasse. Ein Monster gleichen Namens zeigt auf dem gemeinsamen Plättchen die Farbe seines Rangs
+  if look.hero and not hasTag(o, "Character") then
+    local own, plate = ownOf(kind), state.own[PLATES]
+    look.anyway, look.hero, look.plate, look.common = (state.looks[kind] or {}).anyway, nil, nil, true
+    look.body = "own" .. own.id .. (plate and "+" .. plate.id or "")
+  end
   if look.model and not (state.paper and not look.anyway and sculpted(o, notes)) then return look end
   -- Die Miniatur des Mods bleibt. Kennt der Würfel sie in Einzelteilen, nimmt ein Zwilling ihren Platz ein, der genauso aussieht, sich aber
   -- bewegen kann und auf einem schöneren Plättchen steht. In ihren Dateien schauen diese Miniaturen nach -z
@@ -713,10 +719,10 @@ local function build(data, pos, angle)
   return new
 end
 
---- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie
-local function bodyOf(own, name)
+--- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie; common = auf dem gemeinsamen Plättchen, auch wenn es eins der Klasse gibt
+local function bodyOf(own, name, common)
   if own.data then return JSON.decode(own.data) end
-  local plate, parts = plateOf(own, name), Limbs.children(own)
+  local plate, parts = plateOf(own, not common and name or nil), Limbs.children(own)
   if plate and state.own[GROUND .. name] then parts[#parts + 1] = Limbs.ground(state.own[GROUND .. name], own) end
   return { Name = "Custom_Model", CustomMesh = { MeshURL = plate and plate.mesh or own.mesh, DiffuseURL = plate and plate.image or own.image, NormalURL = "", ColliderURL = own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 1,
     CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = parts }
@@ -761,7 +767,7 @@ local function exchange(o, kind, look, again)
   local new, s, y, renew = {}, 1, p.y, false
   if look then
     if look.twin then new = twinOf(look.twin, notes and notes.rest or old, notes and notes.tint or old.ColorDiffuse, look.plate)
-    elseif look.model == "own" then for k, v in pairs(bodyOf(ownOf(kind))) do new[k] = v end renew = notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
+    elseif look.model == "own" then local own, name = ownOf(kind) for k, v in pairs(bodyOf(own, name, look.common)) do new[k] = v end renew = notes ~= nil and not notes.twin and tostring(notes.model):sub(1, 3) == "own"
     else new.Name = "rpg_" .. look.model end
     s = scaleOf(look, fit)
     if fit.sole then y = floor + fit.sole * s + 0.02 end
