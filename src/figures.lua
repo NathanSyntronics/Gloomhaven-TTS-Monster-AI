@@ -68,6 +68,10 @@ local PIECES = "mod:"
 -- Alle beweglichen Figuren des Pakets stehen auf demselben hellen Plättchen: So ist die Farbe, die der Mod ihnen gibt, auf einen Blick zu sehen
 -- (weiß = normal, gelb = Elite, Beschwörungen in der Farbe ihrer Klasse). "+" und eine Art = was bei ihr fest auf dem Boden steht, zum Beispiel ein Nest
 local PLATES, GROUND = "+disc", "+"
+-- Helden aus dem Paket (die sechs Startklassen und die von Frosthaven) stehen auf einem Plättchen mit einem Band in der Farbe ihrer Klasse.
+-- Der Mod liefert ihre Miniaturen als geschlossene Dateien, die lassen sich nicht zerlegen; deshalb nehmen eigene Figuren ihren Platz ein, und
+-- zwar auch dann, wenn sonst nur Pappaufsteller ersetzt werden. Wer lieber die Miniatur des Mods sieht, stellt sie bei den Figuren wieder ein
+local HERO = "+plate:"
 -- Das Rot des Mods für Bosse ist so dunkel, dass es auf dem Tisch fast schwarz wirkt
 local BOSS, MOD_BOSS = { 0.88, 0.05, 0.04 }, { 0.525, 0.118, 0.122 }
 -- In Frosthaven Enhanced ist das Gelb der Elite fast orange, auf dem hellen Plättchen wird daraus dasselbe kräftige Gelb wie in Gloomhaven
@@ -77,7 +81,7 @@ local BAR = 1.075 * 0.2    -- Maßstab der Anzeige über den Standees
 local OWN = {}
 for _, k in ipairs({ "GUID", "Nickname", "Description", "Memo", "Tags", "ColorDiffuse", "LuaScript", "LuaScriptState", "XmlUI", "CustomUIAssets", "Locked", "Grid", "Snap",
   "IgnoreFoW", "MeasureMovement", "DragSelectable", "Autoraise", "Sticky", "Tooltip", "GridProjection", "HideWhenFaceDown", "Hands", "Value", "LayoutGroupSortIndex",
-  "AltLookAngle", "Rigidbody" }) do OWN[k] = true end
+  "AltLookAngle", "Rigidbody", "States" }) do OWN[k] = true end
 
 local Limbs = {}                           -- bewegliche Figuren aus Einzelteilen (limbs.lua)
 local dressed, turned, failed = {}, {}, {} -- je GUID: angewandtes Aussehen, Drehung der Vorderseite, Tausch misslungen
@@ -189,8 +193,8 @@ local function ownOf(kind)
   for name, own in pairs(state.own) do if own.mesh and kind:sub(1, #name + 1) == name .. " " then return own, name end end
 end
 
---- Das gemeinsame Plättchen, wenn diese Figur darauf stehen kann
-local function plateOf(own) return own and own.mesh and own.rig and own.parts and state.own[PLATES] or nil end
+--- Das gemeinsame Plättchen, wenn diese Figur darauf stehen kann. Helden haben ihr eigenes
+local function plateOf(own, name) return own and own.mesh and own.rig and own.parts and (name and state.own[HERO .. name] or state.own[PLATES]) or nil end
 
 --- Rot, wie der Mod es Bossen gibt (auf dem Tisch oder noch im Vorrat)?
 local function bossRed(c) return c ~= nil and c.r > 0.3 and c.r < 0.62 and c.g < 0.15 and c.b < 0.15 end
@@ -198,7 +202,7 @@ local function near3(c, d) return c ~= nil and math.abs(c.r - d[1]) + math.abs(c
 
 --- Eingestelltes Aussehen einer Art, auch wenn der Tausch gerade abgeschaltet ist; model = nil heißt: die Figur des Mods bleibt
 local function chosen(kind)
-  local own = ownOf(kind)
+  local own, name = ownOf(kind)
   local look, idea, set = {}, own and own.mesh and PACKED or suggestion(kind), state.looks[kind] or {}
   for k, v in pairs(idea or {}) do look[k] = v end
   for k, v in pairs(set) do look[k] = v end
@@ -211,7 +215,9 @@ local function chosen(kind)
   if look.model == "own" and own.mesh and state.mirror and state.mirror.z < 0 then look.turn = (look.turn + 180) % 360 end
   -- eine neu übernommene eigene Figur ist ein anderer Körper als die vorige
   -- das gehört auch zum Körper: Figuren, die noch auf ihrem alten dunklen Plättchen stehen, tauschen sich dadurch von selbst aus
-  local plate = look.model == "own" and plateOf(own)
+  local plate = look.model == "own" and plateOf(own, name)
+  -- ein Held aus dem Paket ersetzt auch eine Miniatur, die sich nicht bewegen lässt; sein Plättchen trägt die Farbe der Klasse schon
+  if plate and plate == state.own[HERO .. name] then look.anyway, look.hero, look.plate = true, true, plate end
   look.body = look.model == "own" and "own" .. own.id .. (plate and "+" .. plate.id or "") or look.model
   return look
 end
@@ -710,7 +716,7 @@ end
 --- Körper einer eigenen Figur. name = unter diesem Namen kennt der Würfel sie
 local function bodyOf(own, name)
   if own.data then return JSON.decode(own.data) end
-  local plate, parts = plateOf(own), Limbs.children(own)
+  local plate, parts = plateOf(own, name), Limbs.children(own)
   if plate and state.own[GROUND .. name] then parts[#parts + 1] = Limbs.ground(state.own[GROUND .. name], own) end
   return { Name = "Custom_Model", CustomMesh = { MeshURL = plate and plate.mesh or own.mesh, DiffuseURL = plate and plate.image or own.image, NormalURL = "", ColliderURL = own.solid, Convex = true, MaterialIndex = 1, TypeIndex = 1,
     CustomShader = { SpecularColor = { r = 1, g = 1, b = 1 }, SpecularIntensity = 0, SpecularSharpness = 2, FresnelStrength = 0 }, CastShadows = true }, ChildObjects = parts }
@@ -771,6 +777,7 @@ local function exchange(o, kind, look, again)
   end
   renew = renew or again
   for k in pairs(OWN) do new[k] = old[k] end
+  if not look and notes and notes.rest.States and not new.States then new.States = notes.rest.States end -- von einem älteren Würfel getauscht
   -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
   local bright = look and look.model == "own" and not look.twin and plateOf(ownOf(kind)) ~= nil
   local red = bright and bossRed(old.ColorDiffuse) and BOSS or not bright and near3(old.ColorDiffuse, BOSS) and MOD_BOSS
@@ -800,11 +807,12 @@ local function exchange(o, kind, look, again)
   if look and not look.twin then
     local height, width = barOf(fit, s)
     bar = width
-    -- der Mod rechnet sich selbst eine Höhe aus; was fehlt, kommt als Zuschlag dazu
-    extra = "\"frameAdjust\":" .. math.max(1, height - math.floor(math.max(fit.tall * s * s * 120, 120))) .. ","
+    -- der Mod rechnet sich selbst eine Höhe aus; was fehlt, kommt als Zuschlag dazu. Bei den Helden steht sie fest im Skript
+    local fixed = look.hero and tonumber((new.LuaScript or ""):match("\nFrameOffset%s*=%s*(%d+)"))
+    extra = "\"frameAdjust\":" .. (fixed and height - fixed or math.max(1, height - math.floor(math.max(fit.tall * s * s * 120, 120)))) .. ","
   end
   if not same then
-    new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
+    new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":%-?[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
     new.XmlUI = (new.XmlUI or ""):gsub("(id=\"Frame\" scale=\")[^\"]*", function(a) return a .. bar .. " " .. bar end, 1)
   end
   local summoned = uiOn(o.UI, "summonIcon") or F.summoned(guid)
@@ -838,7 +846,7 @@ local function exchange(o, kind, look, again)
   if hovering then made.use_gravity = false end
   if not soft then made.setLock(old.Locked == true) end
   if not good then failed[made.getGUID()] = look and look.body or "standee" end
-  if good and look and look.twin then
+  if good and look and (look.twin or look.hero) then
     -- fehlen die Dateien der Einzelteile auf diesem Rechner, wäre nur das Plättchen zu sehen: dann lieber wieder das Original
     local wait = Time.time + 4
     while made ~= nil and boundsOf(made, true).y < 0.25 and Time.time < wait do pause() end
@@ -924,7 +932,7 @@ end
 
 --- Ausgabe des Pakets, aus dem eine Vorlage stammt: das Kennzeichen endet ab der zweiten auf "-2", "-3" ...
 local function edition(o)
-  for e = 9, 2, -1 do if hasTag(o, PACK .. "-" .. e) then return e end end
+  for e = 19, 2, -1 do if hasTag(o, PACK .. "-" .. e) then return e end end
   return 1
 end
 
@@ -1365,7 +1373,7 @@ function F.change(kind, what)
     for _, m in ipairs(MODELS) do if not idea or m ~= idea.model then list[#list + 1] = m end end
     set.model, set.hide = step(list, look.live and "live" or look.model or "standee", by), nil
     -- wer für eine Miniatur des Mods selbst eine Figur aussucht, bekommt sie auch
-    set.anyway = (look.mini or set.anyway) and set.model ~= "standee" and set.model ~= "live" or nil
+    set.anyway = (look.mini or look.hero or set.anyway) and set.model ~= "standee" and set.model ~= "live" or nil
     set.still = set.model == "standee" or nil
     -- die vorgeschlagene Färbung gehört nur zur vorgeschlagenen Figur
     if idea and set.model == idea.model then set.color = idea.color

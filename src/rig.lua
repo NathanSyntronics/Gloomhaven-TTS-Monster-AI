@@ -237,6 +237,7 @@ function R.mix(rig, a, b, t)
   if a.blow or b.blow then o.blow = lerp(a.blow or 0, b.blow or 0, t) end
   if a.low or b.low then o.low = lerp(a.low or 0, b.low or 0, t) end
   if a.spell or b.spell then o.spell = lerp(a.spell or 1, b.spell or 1, t) end
+  if a.swipe or b.swipe then o.swipe = lerp(a.swipe or 0, b.swipe or 0, t) end
   for _, p in ipairs(rig.parts) do
     local n = p.name
     if a[n] or b[n] then o[n] = slerp(a[n] or ONE, b[n] or ONE, t) end
@@ -457,6 +458,7 @@ function man.stance(rig, name)
     for _, side in ipairs({ "R", "L" }) do if not rig.style["shield" .. side] then drop(rig, p, side, both, rig.style.spare or (rig.style["back" .. side] or 0) > 0.45) end end
   end
   if name == "stun" or name == "disarm" or name == "down" then
+    if rig.at.xR1 then p.swipe = name == "stun" and 0.55 or 1 end
     align(rig, p)
     p.spell = 0 -- wer nicht bei Sinnen oder entwaffnet ist, hält keinen Zauber aufrecht
   end
@@ -652,7 +654,11 @@ function man.attack(rig, home, ranged)
     end
   elseif how == "claw" then
     a.pelvis, a.chest, a.head = turn(-3), turn(-16), turn(-10)
-    arm(rig, a, "R", 0.86, 0.40, -0.20, 0.42, 0.85, 0.20) arm(rig, a, "L", 0.86, 0.40, -0.20, 0.42, 0.85, 0.20)
+    if rig.style.low then -- schwere Arme holen nach hinten aus statt nach oben
+      arm(rig, a, "R", 0.80, -0.22, -0.42, 0.60, 0.05, 0.80) arm(rig, a, "L", 0.80, -0.22, -0.42, 0.60, 0.05, 0.80)
+    else
+      arm(rig, a, "R", 0.86, 0.40, -0.20, 0.42, 0.85, 0.20) arm(rig, a, "L", 0.86, 0.40, -0.20, 0.42, 0.85, 0.20)
+    end
     b.pelvis, b.chest, b.head = turn(8), turn(30, -14 * s), turn(-22, 8 * s)
     arm(rig, b, side, 0.05, -0.10, 1.0, -0.25, -0.42, 0.88) arm(rig, b, other, 0.45, 0.25, 0.80, 0.10, 0.10, 1.0)
     c.pelvis, c.chest, c.head = turn(9), turn(34, 14 * s), turn(-22, -8 * s)
@@ -694,6 +700,7 @@ function man.attack(rig, home, ranged)
   a.blow, b.blow, c.blow = -4, 20, 12
   a.spell, b.spell, c.spell = (home.spell or 1) * 0.8, 1.3 * (home.spell or 1), 1.15 * (home.spell or 1)
   if rig.at.wingR then a.wings, b.wings, c.wings, b.flying = 16, -26, -20, 0.3 end
+  if rig.at.xR1 then a.swipe, b.swipe, c.swipe = -1, 1, 0.8 end -- wer mehr als zwei Arme hat, schlägt mit allen zu
   for _, p in ipairs({ a, b, c }) do
     p.free, p.low = home.free, home.low
     align(rig, complete(rig, p))
@@ -1390,7 +1397,14 @@ function R.finish(rig, o, t, sign)
         local wave = min(1, abs(wind) / 8) -- wer stillsteht, dessen Umhang bewegt sich nicht
         local ux, uy, uz = qrot(w, 0, 1, 0)
         p[n] = qmul(qmul(conj(w), qmul(slerp(ONE, between({ ux, uy, uz }, { 0, 1, 0 }), 0.8), w)), turn(wind + 1.5 * wave * beat(3, t), 0, 1.2 * wave * beat(2, t)))
-      elseif n:match("^serp") and not o[n] then p[n] = turn(5 * beat(3, t, k), 7 * beat(2, t, k * 2)) end
+      elseif n:match("^serp") and not o[n] then p[n] = turn(5 * beat(3, t, k), 7 * beat(2, t, k * 2))
+      elseif n:match("^x[RL]%d$") then
+        -- weitere Arme: die oberen (1) hauen von oben, die unteren (2) stoßen von außen nach innen; o.swipe = -1 ausgeholt, 1 zugeschlagen
+        local side, w = n:sub(2, 2) == "R" and 1 or -1, o.swipe or 0
+        local a, b = 3.4 * beat(3, t, k), 3 * beat(2, t, 1.7 * k)
+        if n:sub(3) == "1" then p[n] = turn((w > 0 and 62 or 16) * w + a, -8 * side * max(0, w), b)
+        else p[n] = turn(-6 * w + a, -(w > 0 and 40 or 18) * side * w, b) end
+      end
     end
   end
   -- wer schwebt, steht nie ganz still
