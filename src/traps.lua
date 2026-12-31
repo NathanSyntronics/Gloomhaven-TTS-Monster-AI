@@ -32,13 +32,11 @@ end
 
 --- Steht hier jemand? Dann erst anheben, bevor unter ihm wieder etwas entsteht
 local function lift(p)
-  for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
-    for _, f in ipairs(getObjectsWithTag(tag)) do
-      local q = f.getPosition()
-      if not isContainer(f) and f.held_by_color == nil and math.abs(q.y - p.posY) < 1 and (q.x - p.posX) ^ 2 + (q.z - p.posZ) ^ 2 < 0.75 ^ 2 then
-        f.setPosition({ q.x, q.y + 0.2, q.z })
-        F.shifted(f)
-      end
+  for _, f in ipairs(FH.figures()) do
+    local q = f.getPosition()
+    if f.held_by_color == nil and math.abs(q.y - p.posY) < 1 and (q.x - p.posX) ^ 2 + (q.z - p.posZ) ^ 2 < 0.75 ^ 2 then
+      f.setPosition({ q.x, q.y + 0.2, q.z })
+      F.shifted(f)
     end
   end
 end
@@ -363,14 +361,16 @@ function TRAP.lay(world, fig, text, victim)
     end
   end
   if not kind or not want or not state.effects then return nil end
-  local free = E.emptyNear(world.board, fig, text:find("an das Ziel angrenzend") and victim and victim.k or nil)
+  -- bei einer Beschwörung der Helden dürfen sich die Spieler eines der Felder neben ihr aussuchen
+  local free = E.emptyNear(world.board, fig, text:find("an das Ziel angrenzend") and victim and victim.k or fig.crew and fig.k or nil)
   if #free == 0 then
     say(tx("place_none"), GREY)
     return false
   end
   local what = kind == "trap" and tx("lay_trap", { list = listOf(want) }) or tx(kind == "obstacle" and "lay_rock" or "lay_water")
   local options, fields = onHexes(world.lat, free)
-  local pick = decide(free, tx("ask_lay", { name = fig.name, what = what }), options, fields)
+  local question, pick = tx("ask_lay", { name = fig.name, what = what }), 1
+  if not fig.crew then pick = decide(free, question, options, fields) elseif #free > 1 then pick = ask(question, options, fields) end
   if not pick then return false end -- abgebrochen
   local k = free[pick]
   local h = world.board.hex[k]

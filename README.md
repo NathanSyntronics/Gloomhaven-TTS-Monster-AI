@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.9. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 3.0. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -21,6 +21,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
 - In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act. Bless and Curse for your allies go into their own modifier deck.
 - Allies that a scenario brings along are enemies of the monsters, just like the characters. So are the objects that you have to protect in Frosthaven. If the cube is wrong about a piece, right-click it and choose "Monsters attack this: yes/no".
+- If you switch it on, the summons and companions of the characters act by themselves as well. See [Summons that act by themselves](#summons-that-act-by-themselves).
 - Its green button is also at the bottom of the mod's own "Enemy Interface". So the cube can lie anywhere at the edge of the table.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
 - It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
@@ -37,7 +38,8 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - Apply the special rules of the scenario. The cube does not know them.
 - Move a monster that a card lets you control. The cube tells you when it is that monster's turn and waits.
 - Carry out some special actions of bosses. The cube tells you which ones. If they come in the middle of a turn, it waits for the green button and then goes on.
-- Play the turns of allies that the scenario brings along, then click their row in the tracker. "Autoplay" waits for that.
+- Play the turns of your summons, unless you have switched on "Summons act by themselves".
+- Play the turns of allies that the scenario brings along, then click their row in the tracker. "Autoplay" waits for that. If "Summons act by themselves" is on, the cube does it for those whose card says nothing but move and attack.
 
 ## Installation
 
@@ -72,7 +74,19 @@ Only the host needs the file.
 | Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own |
 | Language | Switches between English and German |
 
-You can also click a group under "Monsters this round" to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, "Refresh the figures", which builds all figures anew, and "Health bar is stuck", see [below](#if-the-bar-above-a-monster-takes-no-clicks). "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
+You can also click a group in the list at the bottom of the panel to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, "Refresh the figures", which builds all figures anew, and "Health bar is stuck", see [below](#if-the-bar-above-a-monster-takes-no-clicks). "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
+
+## Summons that act by themselves
+
+This is a switch of its own, "Summons act by themselves", and it is off at the start. When it is on:
+
+- A summon takes its turn right before its character, by the same rules as a monster: focus, path, targets, conditions and elements. Several summons of a character act in the order in which they came into play. A summon waits in the round in which it appears.
+- With "Autoplay" on, it starts by itself as soon as its character is next in the tracker. Without it, the green button plays it.
+- You draw the modifier card and enter the damage. The chat names the deck, and it reminds you if the target has Retaliate.
+- The cube reads the values from the figure. It also knows the small print of single summons as far as it matters in their own turn, for example a heal at the end of the turn or a bonus from a banner nearby. What happens when a summon is attacked or killed stays with you.
+- Have you enhanced a summon? Right-click its figure and choose "Enhancement: Move +1", "Attack +1" or "Range +1". That counts for every summon of this name until you choose "Enhancement: none".
+- Summons also attack objects with hit points, such as an altar that you have to destroy. If they should leave one alone, right-click it and choose "Summons attack this: yes/no".
+- In Frosthaven, a summon that finds no enemy may move towards its character. The cube asks you once for all summons of that character.
 
 ## Cards that lie on the table
 
@@ -110,6 +124,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 | Setting | At the start | Meaning |
 | --- | --- | --- |
 | Autoplay | off | On: a group starts as soon as everyone before it is marked red in the initiative tracker, and the monsters move one after the other until one of them attacks. Off: one monster for every press of the green button |
+| Summons act by themselves | off | On: summons and companions of the characters move and attack without you, right before their character. Off: you play them yourselves |
 | AI sets conditions and healing | on | Off: the cube only announces them |
 | Chance decides between equal options | off | On: the cube draws lots instead of asking you |
 | Animated 3D figures | on | Off: the original figures come back |
@@ -119,6 +134,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **3.0** (31 December 2026): Summons and companions of the characters can take their turns by themselves, with a switch of its own that is off at the start. Allies of a scenario do so as well if their card says nothing but move and attack. "Choose figures" and the exchange of figures now also reach the figures that a scenario brings along. Our own table has new ones for them; like all figures, they are not part of this repository.
 - **2.9** (31 December 2026): Monsters attack the allies that a scenario brings along, in both mods, and the objects that you have to protect in Frosthaven. The cube knows 20 more cards, 8 more items and 3 more summons that change a monster's turn, nearly all of them from Frosthaven. Bless and Curse for allied monsters go into the right deck. Fixed: in Frosthaven, monsters ignored allies whose figure is that of a monster.
 - **2.8** (31 December 2026): Figures can move in three more ways: wheels turn while something drives, propellers keep spinning, and legs stretch out in a jump. The rules and the controls are the same as in 2.7. Our own table now has a figure for every monster, hero and helper of both mods; like all figures, they are not part of this repository.
 - **2.7** (31 December 2026): The cube works exactly like 2.6, so there is no need to update. This version belongs to another set of figures for our own table: the bosses that only live in Frosthaven. Like all figures, they are not part of this repository.
@@ -166,7 +182,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
 - `src/modbar.lua` puts the button into the interface of the mod.
-- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/escort.lua` knows the allies and objects of a scenario, `src/cure.lua` holds the remedies for stuck bars.
+- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/escort.lua` knows the allies and objects of a scenario, `src/crew.lua` plays the summons, `src/cure.lua` holds the remedies for stuck bars.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.

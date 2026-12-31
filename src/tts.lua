@@ -32,10 +32,12 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, auto = false, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, used = {}, using = {}, marked = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {}, face = {}, sides = {} }
+  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, used = {}, using = {}, marked = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {}, face = {}, sides = {},
+  helpers = false, young = {}, round = 0, tuned = {}, spared = {} }
 local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
--- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua), Monster beschwören Monster (spawn.lua), Begleiter und Ziele (escort.lua)
-local TRAP, LAID, SPAWN, ALLY = {}, {}, {}, {}
+-- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua), Monster beschwören Monster (spawn.lua), Begleiter und Ziele (escort.lua),
+-- Beschwörungen der Helden, die selbst ziehen (crew.lua)
+local TRAP, LAID, SPAWN, ALLY, CREW = {}, {}, {}, {}, {}
 local rival = nil   -- GUID eines zweiten Würfels auf dem Tisch
 --- Solange ein zweiter Würfel daliegt, ruht dieser hier: sonst tauschen beide die Figuren um die Wette oder ziehen die Monster doppelt
 local function resting() return rival ~= nil and getObjectFromGUID(rival) ~= nil end
@@ -96,7 +98,8 @@ local function isContainer(o) return objType(o) == "Bag" or objType(o) == "Infin
 local function isAlly(o)
   if FH.on() then return FH.ally(o) end
   local c = o.getColorTint()
-  return math.abs(c.r - 0.063) < 0.08 and math.abs(c.g - 0.247) < 0.08 and math.abs(c.b - 0.498) < 0.08
+  local function near(r, g, b, by) return math.abs(c.r - r) < by and math.abs(c.g - g) < by and math.abs(c.b - b) < by end
+  return near(0.063, 0.247, 0.498, 0.08) or F.is3D(o) and near(0.09, 0.47, 1, 0.02) -- so kräftig ist es auf unseren Plättchen
 end
 -- Zufall in der Regel-Logik: nur bei Wegen und Musterlagen, die für die Spieler keinen Unterschied machen
 E.random = function(n) return math.random(n) end
@@ -226,6 +229,26 @@ local function kindOf(o, sheets)
   return sheet and sheet.name or trim(o.getName():gsub("%s*%d+$", ""))
 end
 
+--- Werte einer Figur so, wie der Regelkern sie braucht. s = ihr Zustand
+local function statsOf(s)
+  local stats = {
+    move = (s.movement or {}).value or 0, fly = (s.movement or {}).type == "Fly", jump = (s.movement or {}).type == "Jump",
+    atk = (s.attack or {}).value or 0, range = tonumber(s.range) or 0, target = 1, cond = {}, extra = {},
+  }
+  for _, e in ipairs(s.effects or {}) do
+    local n, v = e.name, tonumber(e.value)
+    if n == "Target" then stats.target = v or 1
+    elseif n == "Pierce" or n == "Push" or n == "Pull" then stats.extra[n] = v or 1
+    elseif n == "Advantage" then stats.advantage = true
+    elseif n == "Poison" or n == "Wound" or n == "Muddle" or n == "Immobilize" or n == "Disarm" or n == "Stun" or n == "Curse" or n == "Bane" or n == "Brittle" or n == "Impair" then
+      stats.cond[#stats.cond + 1] = n
+    end
+  end
+  if type(s.notes) == "string" and s.notes:find("Attacks gain Advantage") then stats.advantage = true end
+  if stats.range < 1 then stats.range = 0 end
+  return stats
+end
+
 local function readFigure(o, sheets)
   local name = trim(o.getName())
   local s = readState(o)
@@ -243,23 +266,9 @@ local function readFigure(o, sheets)
     fig.first = FH.on() and FH.first(o.getColorTint())
     fig.team = isAlly(o) and "P" or "M"
     fig.summoned = s.isSummon == true or uiOn(o.UI, "summonIcon") or F.summoned(fig.guid)
-    fig.stats = {
-      move = (s.movement or {}).value or 0, fly = (s.movement or {}).type == "Fly", jump = (s.movement or {}).type == "Jump",
-      atk = (s.attack or {}).value or 0, range = tonumber(s.range) or 0, target = 1, cond = {}, extra = {},
-    }
-    for _, e in ipairs(s.effects or {}) do
-      local n, v = e.name, tonumber(e.value)
-      if n == "Target" then fig.stats.target = v or 1
-      elseif n == "Pierce" or n == "Push" or n == "Pull" then fig.stats.extra[n] = v or 1
-      elseif n == "Advantage" then fig.stats.advantage = true
-      elseif n == "Poison" or n == "Wound" or n == "Muddle" or n == "Immobilize" or n == "Disarm" or n == "Stun" or n == "Curse" or n == "Bane" or n == "Brittle" or n == "Impair" then
-        fig.stats.cond[#fig.stats.cond + 1] = n
-      end
-    end
-    if type(s.notes) == "string" and s.notes:find("Attacks gain Advantage") then fig.stats.advantage = true end
+    fig.stats = statsOf(s)
     -- schwimmt: Wasser ist für dieses Monster normaler Boden, alles andere ein Hindernis
     fig.swims = FH.on() and fig.type == "Lightning Eel"
-    if fig.stats.range < 1 then fig.stats.range = 0 end
   elseif hasTag(o, "Character") or hasTag(o, "Summon") then
     fig.team = "P"
     fig.summon = hasTag(o, "Summon")
@@ -490,13 +499,15 @@ local function scan()
         if h and not h.blocked and not board.occ[h.k] then
           local fig = readFigure(x.o, sheets)
           fig.k, fig.still, fig.body = h.k, true, fig.guid
+          fig.prey = CREW.prey(fig)
           E.addFigure(board, fig)
         end
       end)
     elseif x.kind and x.kind ~= "none" then
-      mark(x.o, function(_, _, _, h)
+      mark(x.o, function(board, _, _, h)
         if not h then return end
         h[x.kind] = true
+        if x.kind == "obst" then CREW.target(board, x.o, h.k, sheets) end
         if x.kind == "trap" then
           h.pieces = h.pieces or {}
           h.pieces[#h.pieces + 1] = x.o
@@ -942,7 +953,7 @@ local restored = false -- Zustand gerade aus einem Spielstand übernommen, passt
 local function dropOldTable()
   if next(state.seen) == nil then return end
   for guid in pairs(state.seen) do if getObjectFromGUID(guid) ~= nil then return end end
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "boost", "perched", "summons", "called", "face", "sides" }) do state[k] = {} end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "icons", "boost", "perched", "summons", "called", "face", "sides", "young", "spared" }) do state[k] = {} end
   state.fresh, state.shown = true, nil
 end
 
@@ -979,12 +990,7 @@ local function noteFigures()
       state.cards[kind] = id
     end
   end
-  local newest, new = 0, {}
-  for _, n in pairs(state.age) do if n > newest then newest = n end end
-  for _, o in ipairs(getObjectsWithTag("Summon")) do
-    if not isContainer(o) and not state.age[o.getGUID()] then new[#new + 1] = o.getGUID() end
-  end
-  for _, guid in ipairs(new) do state.age[guid] = newest + 1 end
+  CREW.note()
   state.fresh = nil
 end
 
@@ -1080,7 +1086,7 @@ local function solids()
   for _, o in ipairs(allObjects()) do
     local y = o.getPosition().y
     if y > MIN_Y and y < TOP + 2 and not isContainer(o) and not NO_SOLID[objType(o)] and o.getGUID() ~= self.getGUID()
-      and not (hasTag(o, "Enemy") or hasTag(o, "Character") or hasTag(o, "Summon")) then
+      and not FH.isFigure(o) then
       pcall(function()
         local b, top = o.getBounds(), nil
         local c, w = b.center, b.size
@@ -1141,7 +1147,7 @@ local ANSWERS = 30 -- so viele Antwortknöpfe gibt es höchstens
 
 --- Monstergruppen, wie sie gerade ausliegen; im Tracker schon rot markierte gelten als erledigt
 local function readGroups()
-  local groups = collectGroups()
+  local groups = CREW.join(collectGroups())
   for _, r in ipairs(trackerRows()) do
     for _, g in ipairs(groups) do if r.monster and r.marked and belongs(g, r) then g.marked = true end end
   end
@@ -1313,7 +1319,10 @@ local function resolveText(s, group)
     if not group.made then
       local names = {}
       for i, el in ipairs(list) do names[i] = tx(el) end
-      group.made = list[decide(list, tx("ask_create", { kind = group.kind }), names) or 1]
+      local question, pick = tx("ask_create", { kind = group.kind }), nil
+      -- das Element, das eine Beschwörung der Helden erzeugt, sucht sich ihr Spieler aus
+      if group.crew then pick = ask(question, names) else pick = decide(list, question, names) end
+      group.made = list[pick or 1]
     end
     s = "Erzeugt " .. ELEMENT[group.made]
   end
@@ -1697,6 +1706,7 @@ local function endRound(idle)
   local marks = state.marks
   state.marks, state.called, state.boost = {}, {}, {}
   LAID.round()
+  CREW.round()
   local any = false
   for guid, list in pairs(marks) do
     local o = getObjectFromGUID(guid)
@@ -1827,7 +1837,7 @@ local function groundAt(o, x, z, y)
   for _, h in ipairs(ok and hits or {}) do
     local other = h.hit_object
     if other ~= nil and other.getGUID() ~= o.getGUID() and h.point and math.abs(h.point.y - y) < 0.7 and (not best or h.point.y > best)
-      and not (hasTag(other, "Enemy") or hasTag(other, "Character") or hasTag(other, "Summon") or hasTag(other, "Has Stats")) then
+      and not FH.isFigure(other) then
       best = h.point.y
     end
   end
@@ -1841,7 +1851,7 @@ local function peakAt(o, x, z, y)
     for _, h in ipairs(Physics.cast({ origin = { x, y + 7, z }, direction = { 0, -1, 0 }, type = 1, max_distance = 8 })) do
       local other = h.hit_object
       if other ~= nil and other.getGUID() ~= o.getGUID() and other.getGUID() ~= self.getGUID() and not NO_SOLID[objType(other)] and h.point.y > y + 0.6 and h.point.y < y + 5 and (not best or h.point.y > best)
-        and not (hasTag(other, "Enemy") or hasTag(other, "Character") or hasTag(other, "Summon") or hasTag(other, "Has Stats")) then
+        and not FH.isFigure(other) then
         best = h.point.y
       end
     end
@@ -1853,15 +1863,13 @@ end
 local function flightHeight(o, a, x, z)
   local high, dx, dz = a.y + 2.5, x - a.x, z - a.z
   local length = dx * dx + dz * dz
-  for _, tag in ipairs({ "Enemy", "Character", "Summon", "Has Stats" }) do
-    for _, f in ipairs(getObjectsWithTag(tag)) do
-      if f.getGUID() ~= o.getGUID() and not isContainer(f) then
-        local p = f.getPosition()
-        local t = length > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / length)) or 0
-        if (a.x + t * dx - p.x) ^ 2 + (a.z + t * dz - p.z) ^ 2 < 9 then
-          local ok, b = pcall(function() return f.getBounds() end)
-          if ok and b then high = math.max(high, b.center.y + b.size.y / 2 + 0.5) end
-        end
+  for _, f in ipairs(FH.figures()) do
+    if f.getGUID() ~= o.getGUID() then
+      local p = f.getPosition()
+      local t = length > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / length)) or 0
+      if (a.x + t * dx - p.x) ^ 2 + (a.z + t * dz - p.z) ^ 2 < 9 then
+        local ok, b = pcall(function() return f.getBounds() end)
+        if ok and b then high = math.max(high, b.center.y + b.size.y / 2 + 0.5) end
       end
     end
   end
@@ -2036,7 +2044,8 @@ local function suggestForced(world, fig, targets, n, pull)
       say(tx("forced_firm", { verb = verb, name = t.name, card = firm.name }), GREY)
     elseif #ends == 0 then
       say(tx("forced_none", { verb = verb, name = t.name }), GREY)
-    elseif #ends > 1 and not state.random then
+    elseif #ends > 1 and (fig.crew or not state.random) then
+      -- wohin eine Beschwörung der Helden jemanden schiebt, entscheiden immer die Spieler
       for _, e in ipairs(ends) do actionLines[#actionLines + 1] = hexOutline(world.lat, e.k, YELLOW, 0.75, 0.1, above) end
       say(tx("forced_choose", { verb = verb, name = t.name, n = #ends }), GREEN)
     else
@@ -2076,7 +2085,9 @@ end
 local function announceAttack(world, fig, action, spec, focus, option, moved)
   local vars = { C = world.players, X = moved or 0, L = 0 }
   local marker = (fig.cond["Xtra Attack"] or 0) + (state.boost[fig.guid] or 0)
-  local value = math.max(0, (spec.herd or (action.o.exact and 0 or evalStat(fig.stats.atk, vars)) + action.v) + (spec.o.bonus or 0) + marker - (fig.less or 0))
+  local base = action.o.exact and 0 or evalStat(fig.stats.atk, vars)
+  if fig.crew and not action.o.exact then base = CREW.power(world, fig, base) end
+  local value = math.max(0, (spec.herd or base + action.v) + (spec.o.bonus or 0) + marker - (fig.less or 0))
   local targets, laid = { focus }, nil
   for _, e in ipairs(option.extras) do targets[#targets + 1] = e end
   targets, laid = LAID.attack(world, fig, targets, spec.ranged)
@@ -2107,6 +2118,10 @@ local function announceAttack(world, fig, action, spec, focus, option, moved)
         end
       end
     end
+    for _, x in ipairs(fig.crew and CREW.plus(world, fig, i) or {}) do
+      plus = plus + x.n
+      notes[#notes + 1] = "+" .. x.n .. " " .. x.name
+    end
     if laid[i].plus then
       plus = plus + laid[i].plus
       notes[#notes + 1] = (laid[i].plus < 0 and "" or "+") .. laid[i].plus .. " " .. laid[i].by
@@ -2124,6 +2139,7 @@ local function announceAttack(world, fig, action, spec, focus, option, moved)
       if not known[c] then conditions[#conditions + 1], extra[#extra + 1], known[c] = c, c, true end
     end
   end
+  if fig.crew then CREW.adds(fig, targets, conditions, extra) end
   for _, n in ipairs({ "Pierce", "Push", "Pull" }) do
     local v = math.max(fig.stats.extra[n] or 0, spec.o[n:lower()] or 0)
     if v > 0 then extra[#extra + 1] = n .. " " .. v end
@@ -2133,6 +2149,7 @@ local function announceAttack(world, fig, action, spec, focus, option, moved)
   broadcastToAll(text, { 1, 0.6, 0.5 })
   if (spec.times or 1) > 1 then say(tx("times", { n = spec.times }), GREY) end
   if marker > 0 then say(tx("marker", { n = marker }), GREY) end
+  if fig.crew then CREW.tells(world, fig, targets) end
   local done, news = spread(targets, conditions, spec.times)
   if news then say(tx("on", { what = table.concat(conditions, ", "), list = listNames(targets), done = done }), GREEN) end
   LAID.after(world, fig, targets, conditions)
@@ -2231,6 +2248,7 @@ local function specialFocus(fig, ctx, action, here)
     names[i] = e.name
     local value = nil
     if rule == "ini" then value = e.ini
+    elseif rule == "owner" then value = E.reachable(ctx, e) and CREW.farFrom({ board = ctx.board }, fig, e) or nil
     elseif rule == "far" then
       -- der am weitesten entfernte Gegner, manchmal nur bis zu einer bestimmten Reichweite. Wer sich bewegt, misst den Weg bis zu einem sicheren
       -- Feld, von dem aus er angreifen kann, und erst bei gleich langem Weg die Entfernung
@@ -2266,12 +2284,15 @@ local function focusByInitiative(ctx)
   return false
 end
 
+--@include crew.lua
+
 -- Zusatztexte, bei denen die Spieler etwas abwickeln müssen, bevor das nächste Monster zieht
 local HANDS_ON = { "^Beschw", "^Falle", "Schaden", "Gegner", "Stoßen", "Ziehen", "Statuskarte", "siehe", "Sondertext", "Plündern", "Teleport", "Tür", "Thron" }
 
 --- Ein Monster komplett ausführen. Rückgabe: true, wenn die Spieler danach etwas abwickeln müssen.
 --- force wiederholt einen Zug mit festem Zielfeld: { pos, focus = GUID, picks = { [Nummer der Aktion] = Feld } }
 function takeTurn(world, fig, group, force)
+  if group.crew then CREW.outfit(world, fig, group) end
   local board, actions = world.board, group.actions
   actionLines, journal = {}, {}
   showLines()
@@ -2299,6 +2320,7 @@ function takeTurn(world, fig, group, force)
   if fig.cond.Regenerate and not guest then
     if state.effects then say(tx("regenerates", { name = fig.name, result = healFigure(fig, 1) }), GREEN) else say(tx("regenerate_hand", { name = fig.name }), GREY) end
   end
+  if fig.crew and not guest then CREW.begins(world, fig) end
   if fig.cond.Wound and not guest then
     hurt(fig, 1, "Wound")
     lastMove.skipped = fig.dead
@@ -2427,7 +2449,16 @@ function takeTurn(world, fig, group, force)
   elseif focusByInitiative(ctx) then
     say(tx("tie_ini", { name = fig.name, focus = ctx.focus.name, ini = ctx.focus.shown and tx("ini", { n = ctx.focus.shown }) or "" }), GREY)
   end
-  local focus = ctx.focus
+  local focus, led = ctx.focus, nil
+  if not focus and fig.crew and mobile then
+    -- kein Gegner in Sicht: Ihr Held darf sie zu sich rufen
+    led = CREW.follows(world, fig, group)
+    if cancelled then return false end
+    if led then
+      ctx = E.focus(board, fig, moveMode, nil, led, led)
+      focus = ctx.focus
+    end
+  end
   lastMove.focus = focus
 
   -- Felder als Tischkoordinaten und zurück: nach einer Unterbrechung kann das Raster einen anderen Ursprung haben
@@ -2444,7 +2475,7 @@ function takeTurn(world, fig, group, force)
     end
     return t
   end
-  local handsOn, moved, silent, rank, victim, struck, walked = false, group.moved or 0, false, ctx.rank, nil, group.struck == true, fields(group.walked)
+  local handsOn, moved, silent, rank, victim, struck, walked = false, group.moved or 0, led ~= nil, ctx.rank, nil, group.struck == true, fields(group.walked)
   local laid, poured = nil, false -- Feld des eben gelegten Hindernisses (false = kein Platz dafür); das Wasser liegt schon oder findet keinen Platz
   --- Hier sind erst die Spieler dran. Der Rest des Zugs folgt auf Knopfdruck, mit frisch gelesenem Spielfeld. rest = was noch vor Aktion i + 1 kommt
   local function hold(rest, i)
@@ -2688,7 +2719,7 @@ function takeTurn(world, fig, group, force)
         say(tx("immobile", { name = fig.name }), GREY)
       end
       if focus and points > 0 then
-        local now = E.focus(board, fig, moveMode, nextAttack(i), focus)
+        local now = E.focus(board, fig, moveMode, not led and nextAttack(i) or nil, focus, led)
         rank = now.rank
         local plan = E.plan(now, points)
         local goal = a.o.goal and fields({ a.o.goal })[1]
@@ -2785,7 +2816,7 @@ function takeTurn(world, fig, group, force)
       local spec = attackSpec(fig, a, group.use, world)
       local target, option = nil, nil
       if a.o.through then target, option = E.passed(board, fig, walked, focus, rank) else target, option = E.targets(board, fig, spec, focus, rank) end
-      if target and focus then
+      if target and focus and not led then
         victim, struck = target, true
         announceAttack(world, fig, a, spec, target, option, moved)
         handsOn = true
@@ -2796,6 +2827,8 @@ function takeTurn(world, fig, group, force)
       end
     elseif a.t == "heal" and usable(fig, a) then
       if doHeal(world, fig, a, group) then handsOn = true end
+    elseif a.t == "own" then
+      if a.run(world, fig) then handsOn = true end
     elseif a.t == "text" then
       tell(a.s)
       -- das Wasser muss erst liegen, bevor darin etwas erscheinen kann
@@ -2993,9 +3026,9 @@ end
 --- Zeile der fertigen Gruppe im Tracker rot markieren
 local function closeRow(group)
   for _, r in ipairs(trackerRows()) do
-    if belongs(group, r) and not r.marked then
+    if (belongs(group, r) or CREW.rowOf(group, r)) and not r.marked then
       -- Gegner und Verbündete derselben Art teilen sich eine Zeile
-      for _, g in ipairs(collectGroups()) do if belongs(g, r) and not g.done then return end end
+      for _, g in ipairs(group.crew and {} or collectGroups()) do if belongs(g, r) and not g.done then return end end
       markRow(r, true)
       return record(function()
         for _, now in ipairs(trackerRows()) do if now.id == r.id and now.marked then markRow(now, false) end end
@@ -3030,12 +3063,10 @@ local function goBack(m, quiet)
     lookBack()
     return say(tx("undone_stay", { name = m.fig.name }), GREY)
   end
-  for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
-    for _, o in ipairs(getObjectsWithTag(tag)) do
-      local q = o.getPosition()
-      if o.getGUID() ~= m.fig.guid and not isContainer(o) and q.y > MIN_Y and (q.x - m.pos.x) ^ 2 + (q.z - m.pos.z) ^ 2 < 0.8 then
-        return say(tx("undo_blocked", { name = m.fig.name }), GOLD)
-      end
+  for _, o in ipairs(FH.figures()) do
+    local q = o.getPosition()
+    if o.getGUID() ~= m.fig.guid and q.y > MIN_Y and (q.x - m.pos.x) ^ 2 + (q.z - m.pos.z) ^ 2 < 0.8 then
+      return say(tx("undo_blocked", { name = m.fig.name }), GOLD)
     end
   end
   carry(m.fig.obj, m.pos.x, m.pos.z, m.onTop)
@@ -3127,10 +3158,10 @@ local function pickGroup()
   wanted = nil
   local group = start and start.group or nextGroup()
   if not group and groupsShown[1] and groupsShown[1].ini == nil then group = groupsShown[1] end
-  if not group or not group.ini or state.random or (start and not start.auto) then return group end
+  if not group or not group.ini or state.random or group.crew or (start and not start.auto) then return group end
   local same, names = {}, {}
   for _, g in ipairs(groupsShown) do
-    if g.ini == group.ini and not g.done and not g.marked then
+    if g.ini == group.ini and not g.crew and not g.done and not g.marked then
       same[#same + 1], names[#names + 1] = g, g.kind .. (g.ally and tx("ally") or "")
     end
   end
@@ -3154,7 +3185,7 @@ local function playGroup()
     local group = pickGroup()
     if cancelled then return end
     if group then
-      run = startGroup(group)
+      if group.crew then run = CREW.start(group) else run = startGroup(group) end
       if cancelled then run = nil end
     elseif #groupsShown == 0 then
       say(tx("no_monsters"), GOLD)
@@ -3167,13 +3198,16 @@ local function playGroup()
       local world = worldNow()
       if world then
         for _, w in ipairs(world.warnings) do say(tx("ai") .. ": " .. w, GOLD) end
-        for _, f in ipairs(sortedMembers(world, group)) do
+        local members, young = nil, {}
+        if group.crew then members, young = CREW.members(world, group) else members = sortedMembers(world, group) end
+        for _, f in ipairs(members) do
           if f.summoned and group.card and state.seen[f.guid] == group.card then
             say(tx("just_summoned", { name = f.name }), GREY)
           else
             run.queue[#run.queue + 1] = { guid = f.guid, name = f.name, elite = f.elite }
           end
         end
+        for _, f in ipairs(young) do say(tx("just_summoned", { name = f.name }), GREY) end
       else
         run = nil
       end
@@ -3190,7 +3224,8 @@ local function playGroup()
         state.done[group.key] = group.card
         record(function() state.done[group.key] = before end)
       end
-      local stone, stoneBy = LAID.stone()
+      local stone, stoneBy = nil, nil
+      if not group.crew then stone, stoneBy = LAID.stone() end -- verwehrt nur den Monstern ein Element
       for el in pairs(group.create) do
         if el == stone then say(tx("stone_el", { card = stoneBy, el = tx(el) }), GREEN)
         else
@@ -3209,6 +3244,12 @@ local function playGroup()
       local fig, world = findFigure(worldNow(), entry.guid)
       if fig and not fig.dead then
         local group = run.group
+        if group.crew then
+          -- jede Beschwörung hat ihre eigenen Werte und Aktionen
+          group = {}
+          for k, v in pairs(run.group) do group[k] = v end
+          group.kind = fig.name
+        end
         if entry.actions then
           -- handelt im Zug eines anderen mit, oder hier geht ein unterbrochener Zug weiter
           group = {}
@@ -3302,7 +3343,7 @@ end
 
 --- Startet die Gruppe der aktuellen Zeile. Bei gleicher Initiative gilt die ausgeloste Reihenfolge.
 local function autoStart(rows, current)
-  groupsShown = collectGroups()
+  groupsShown = CREW.join(collectGroups())
   local now, found = currentRow(rows), false
   if not now or now.id ~= current.id then
     auto.due = nil
@@ -3354,22 +3395,31 @@ local function autoStep()
     local ids = {}
     for i, r in ipairs(rows) do ids[i] = r.id end
     ids = table.concat(ids, ";")
-    if ids ~= auto.rows and not busy and not run then groupsShown = collectGroups() end
+    if ids ~= auto.rows and not busy and not run then groupsShown = CREW.join(collectGroups()) end
     auto.rows = ids
 
     local current = currentRow(rows)
     auto.turn = current and not current.rest and current.id or nil
     auto.who = current and not current.monster and current.name or nil
     status = current and tx("turn_of", { ini = current.ini, name = current.name }) or tx("round_done")
-    if not busy and not run and (not current or not current.monster) then auto.hold = false end
-    if not current or not current.monster or not state.auto or busy or run or prompt or resting() then
+    -- vor einem Helden sind seine Beschwörungen dran, wenn sie selbst ziehen
+    local crew = nil
+    if state.auto and state.helpers and not busy and not run then crew = CREW.waiting(current, rows) end
+    local helper = state.auto and (crew or run and run.group.crew and run.group) or nil
+    if helper then status = tx("turn_of", { ini = helper.ini or "--", name = helper.kind }) end
+    local due = current and current.monster and current.id or crew and crew.key .. "/" .. crew.card or nil
+    if not busy and not run and not due then auto.hold = false end
+    if not due or not state.auto or busy or run or prompt or resting() then
       auto.due = nil
     elseif auto.hold then
       auto.due, status = nil, status .. tx("go_on")
-    elseif auto.due ~= current.id then
-      auto.due, auto.since = current.id, Time.time
+    elseif auto.due ~= due then
+      auto.due, auto.since = due, Time.time
     elseif Time.time - auto.since >= 2 then
-      autoStart(rows, current)
+      if crew then
+        auto.tried[due], auto.due, wanted = true, nil, { group = crew, auto = true }
+        begin()
+      else autoStart(rows, current) end
     end
   end
   if status ~= auto.status then
@@ -3396,6 +3446,7 @@ local function tick()
   if beat % 3 == 2 then
     try(TRAP.menus)
     try(ALLY.menus)
+    try(CREW.menus)
     try(LAID.watch)
     try(F.helpers)
   end
@@ -3643,7 +3694,7 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "helpers", "young", "round", "tuned", "spared", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.flow = state.auto
   t.ready = F.ready() or nil
@@ -3665,7 +3716,8 @@ local function restore(t)
   state.auto, state.effects, state.random = t.flow == true, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "young", "tuned", "spared" }) do if type(t[k]) == "table" then state[k] = t[k] end end
+  state.helpers, state.round = t.helpers == true, tonumber(t.round) or 0
   for k in pairs(state.tend) do state.tend[k] = type(t.tend) == "table" and tonumber(t.tend[k]) or 0 end
   for kind, own in pairs(ownIn(t)) do state.own[kind] = own end
   -- ein Würfel, der bisher nur auf einem leeren Tisch Figuren gesammelt hat, ist in einer Partie wie neu
@@ -3689,7 +3741,7 @@ end
 local function inherit(old)
   local ok, t = pcall(function() return JSON.decode(old.call("onSave")) end)
   if not ok or type(t) ~= "table" then return false end
-  for _, k in ipairs({ "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  for _, k in ipairs({ "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar", "helpers" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
   state.auto = t.flow == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   -- eigene Figuren, die nur der alte kennt, von Hand gebaute und überarbeitete
@@ -3710,6 +3762,7 @@ local function inherit(old)
   end
   -- wohin die Körper auf ihren Plättchen gerade schauen
   if type(t.face) == "table" then state.face = t.face end
+  if type(t.tuned) == "table" then state.tuned = t.tuned end
   nameCube()
   drawPanel()
   return true

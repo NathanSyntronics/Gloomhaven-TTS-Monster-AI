@@ -76,6 +76,8 @@ local HERO = "+plate:"
 local BOSS, MOD_BOSS = { 0.88, 0.05, 0.04 }, { 0.525, 0.118, 0.122 }
 -- In Frosthaven Enhanced ist das Gelb der Elite fast orange, auf dem hellen Plättchen wird daraus dasselbe kräftige Gelb wie in Gloomhaven
 local ELITE, MOD_ELITE = { 1, 1, 0 }, { 1, 0.69, 0 }
+-- Umgekehrt ist das Blau der Verbündeten in Gloomhaven Enhanced sehr dunkel, da gilt das kräftige aus Frosthaven Enhanced
+local BLUE, MOD_BLUE = { 0.09, 0.47, 1 }, { 0.063, 0.247, 0.498 }
 local BAR = 1.075 * 0.2    -- Maßstab der Anzeige über den Standees
 -- diese Angaben gehören zur Figur des Mods und ziehen mit um, der Rest beschreibt den Körper
 local OWN = {}
@@ -106,10 +108,15 @@ end
 
 function F.is3D(o) return o ~= nil and (o.getGMNotes() or ""):sub(1, #MARKER) == MARKER end
 
---- Wofür das Aussehen gilt: Monsterart, Klasse oder Name der Beschwörung
+-- Einige Szenarien geben einem Begleiter die Gestalt eines Monsters
+local LIKE = { ["Faye"] = "Algox Snowspeaker", ["Emissary Gurndel"] = "Algox Snowspeaker", ["Emissary Barduu"] = "Algox Icespeaker", ["Militia"] = "City Guard", ["Human Captive"] = "City Guard",
+  ["Helper"] = "City Guard", ["Spectral Helper"] = "Living Spirit", ["Zu"] = "Harrower Infester", ["Rune Worker"] = "Algox Priest" }
+
+--- Wofür das Aussehen gilt: Monsterart, Klasse oder Name der Beschwörung oder des Begleiters
 local function kindFor(o, sheets)
   if hasTag(o, "Enemy") then return kindOf(o, sheets or sheetInfo()) end
-  return trim((o.getName():gsub("%s*%d+$", "")))
+  local name = trim((o.getName():gsub("%s*%d+$", "")))
+  return FH.on() and LIKE[name] and FH.piece(o) and LIKE[name] or name
 end
 
 --- Vorschlag für eine Art. Sonderfassungen des Mods ("Bandit Guard Music Note Solo") sehen aus wie das Original
@@ -626,10 +633,12 @@ local function dress(o, kind, look)
     o.setScale({ s, s, s })
     stand(o, p.x, floor + (fit.sole or 0) * s + 0.02, p.z)
   end
-  pcall(function()
-    o.UI.setAttribute("Frame", "scale", bar .. " " .. bar)
-    o.UI.setAttribute("Frame", "position", "0 0 -" .. height)
-  end)
+  if not FH.piece(o) then
+    pcall(function()
+      o.UI.setAttribute("Frame", "scale", bar .. " " .. bar)
+      o.UI.setAttribute("Frame", "position", "0 0 -" .. height)
+    end)
+  end
   if look.model ~= "own" or look.color ~= "plain" then
     pcall(paint, o, look.body, tintOf(look)) -- auch "plain": vielleicht ist von einem früheren Würfel noch eine Farbe übrig
   end
@@ -660,6 +669,7 @@ end
 
 --- Anzeige der Figur zu den Spielern drehen; der Mod richtet sie nur nach, wenn ein Spieler die Figur dreht. y = Drehung des Gegenstands
 local function facePlayers(o, y)
+  if FH.piece(o) then return end -- das besorgt in Frosthaven der Mod
   pcall(function() o.UI.setAttribute("Frame", "rotation", (y - 90) .. " 270 90") end)
   Wait.time(function() if o ~= nil then pcall(function() o.call("onRotate") end) end end, 0.6)
 end
@@ -733,11 +743,20 @@ local function relink(guid, new)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, state.face }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, state.face, state.young, state.spared }) do t[now], t[guid] = t[guid], nil end
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
 F.relink = relink
+
+--- Hat der Mod diese Figur fertig eingerichtet? Begleiter eines Szenarios verraten es nicht: In Frosthaven haben sie gar kein Skript, in Gloomhaven
+--- ein anderes
+local function furnished(o)
+  if o.spawning or o.loading_custom then return false end
+  if not hasTag(o, "Enemy") and not hasTag(o, "Character") and not hasTag(o, "Summon") then return true end
+  local ok, loaded = pcall(function() return o.call("isOnLoadFinished") end)
+  return ok and loaded == true
+end
 
 --- Körper aus Daten entstehen lassen und warten, bis das Skript des Mods darin läuft. Rückgabe: Objekt oder nil
 local function build(data, pos, angle)
@@ -747,8 +766,7 @@ local function build(data, pos, angle)
   local limit = Time.time + 6
   pause()
   while new ~= nil and Time.time < limit do
-    local done, loaded = pcall(function() return not new.spawning and not new.loading_custom and new.call("isOnLoadFinished") end)
-    if done and loaded then break end
+    if furnished(new) then break end
     pause()
   end
   return new
@@ -792,13 +810,17 @@ local function exchange(o, kind, look, again)
     if o == nil then return true end
   end
   local guid, p, notes = o.getGUID(), o.getPosition(), notesOf(o)
+  -- ein Begleiter in Frosthaven: Was der Mod über ihn weiß, steht erst danach in seinem Zustand
+  local piece = FH.piece(o) ~= nil
+  if piece then FH.notes(true) end
+  if o == nil then return true end
   local limb = Limbs.of(o)
   local old, floor = o.getData(), limb and p.y - limb.foot or bottom(o)
   -- zwischen einem Original und seinem Zwilling (oder dessen neuer Fassung) ändern sich weder Lage noch Anzeige, und auch nicht, wenn ein Original nur
   -- neu aufgestellt wird
   local yaw, same = o.getRotation().y, look and look.twin and (not notes or notes.twin) or not look and (notes and notes.twin or not notes and again)
-  local ok, saved = pcall(function() return o.call("onSave") end)
-  if ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
+  local ok, saved = pcall(function() return not piece and o.call("onSave") end)
+  if piece then old.LuaScriptState = o.script_state elseif ok and type(saved) == "string" and saved ~= "" then old.LuaScriptState = saved end
 
   -- neuer Körper. renew = die Figur war schon eine aus dem Paket und bekommt nur ihre neue Fassung
   local new, s, y, own, name = {}, 1, p.y, nil, nil
@@ -829,11 +851,14 @@ local function exchange(o, kind, look, again)
     return false
   end
   for k in pairs(OWN) do new[k] = old[k] end
+  -- die Lage von Einzelteilen gibt das Spiel nur bei Gegenständen mit einem Skript her: Begleiter in Frosthaven haben keins und bekommen ein leeres
+  if piece then new.LuaScript = look and "--" or "" end
   if not look and notes and notes.rest.States and not new.States then new.States = notes.rest.States end -- von einem älteren Würfel getauscht
   -- ein Boss bekommt sein kräftiges Rot nur auf dem hellen Plättchen, und die Figur des Mods wieder dessen Farbe
   local bright = look and look.model == "own" and not look.twin and plateOf(ownOf(kind)) ~= nil
   local red = bright and bossRed(old.ColorDiffuse) and BOSS or not bright and near3(old.ColorDiffuse, BOSS) and MOD_BOSS
-  if FH.on() then red = red or bright and near3(old.ColorDiffuse, MOD_ELITE) and ELITE or not bright and near3(old.ColorDiffuse, ELITE) and MOD_ELITE end
+  if FH.on() then red = red or bright and near3(old.ColorDiffuse, MOD_ELITE) and ELITE or not bright and near3(old.ColorDiffuse, ELITE) and MOD_ELITE
+  else red = red or bright and near3(old.ColorDiffuse, MOD_BLUE) and BLUE or not bright and near3(old.ColorDiffuse, BLUE) and MOD_BLUE end
   if red then new.ColorDiffuse = { r = red[1], g = red[2], b = red[3] } end
   -- bis sie fertig ist, steht die neue Figur fest an ihrem Platz: so fällt sie auf niemanden
   local soft = again == "soft"
@@ -841,7 +866,7 @@ local function exchange(o, kind, look, again)
 
   -- Notizen für den Rückweg
   if look and not notes then
-    notes = { rest = {}, scale = old.Transform.scaleX, angle = o.getRotation().y, gm = old.GMNotes }
+    notes = { rest = {}, scale = old.Transform.scaleX, angle = o.getRotation().y, gm = old.GMNotes, memo = piece and old.Memo or nil }
     for k, v in pairs(old) do if not OWN[k] and k ~= "Transform" and k ~= "GMNotes" then notes.rest[k] = v end end
   end
   if look then
@@ -860,10 +885,16 @@ local function exchange(o, kind, look, again)
     local height, width = barOf(fit, s)
     bar = width
     -- der Mod rechnet sich selbst eine Höhe aus; was fehlt, kommt als Zuschlag dazu. Bei den Helden steht sie fest im Skript
-    local fixed = look.hero and tonumber((new.LuaScript or ""):match("\nFrameOffset%s*=%s*(%d+)"))
+    local fixed = (look.hero or not hasTag(o, "Enemy") and not hasTag(o, "Summon")) and tonumber((new.LuaScript or ""):match("\nFrameOffset%s*=%s*(%d+)"))
     extra = "\"frameAdjust\":" .. (fixed and height - fixed or math.max(1, height - math.floor(math.max(fit.tall * s * s * 120, 120)))) .. ","
   end
-  if not same then
+  if piece then
+    -- die Höhe der Anzeige steht im Memo, die Anzeige selbst baut der Mod neu
+    local ok_, memo = pcall(function() return JSON.decode(old.Memo or "") end)
+    memo = ok_ and type(memo) == "table" and memo or {}
+    if look then memo.frameOffset = barOf(fit, s) end
+    new.Memo, new.XmlUI = look and JSON.encode(memo) or notes and notes.memo or old.Memo, ""
+  elseif not same then
     new.LuaScriptState = (new.LuaScriptState or ""):gsub("\"frameAdjust\":%-?[%d%.]+,?", ""):gsub("^%s*{", function(a) return a .. extra end, 1):gsub(",%s*}$", "}")
     new.XmlUI = (new.XmlUI or ""):gsub("(id=\"Frame\" scale=\")[^\"]*", function(a) return a .. bar .. " " .. bar end, 1)
   end
@@ -916,11 +947,27 @@ local function settled(o)
   return o.getPosition().y > MIN_Y and not isContainer(o) and o.held_by_color == nil and not o.spawning and not o.isSmoothMoving()
 end
 
+local guests, asked = {}, -99
+--- Figuren, die ein Szenario mitbringt und für die der Würfel einen eigenen Körper hat
+local function guestsHere()
+  if Time.time - asked > 2.5 or Time.time < asked then
+    guests, asked = {}, Time.time
+    for _, o in ipairs(resting() and {} or getObjectsWithTag(FH.on() and "Terrain" or "Has Stats")) do
+      if not isContainer(o) and not hasTag(o, "Enemy") and not hasTag(o, "Character") and not hasTag(o, "Summon") and (not FH.on() or (FH.piece(o) or {}).type == "figure") then
+        local own = ownOf(kindFor(o))
+        if own and own.mesh then guests[#guests + 1] = o end
+      end
+    end
+  end
+  for i = #guests, 1, -1 do if guests[i] == nil then table.remove(guests, i) end end
+  return guests
+end
+
 --- Alle Figuren des Mods, die auf dem Tisch stehen: { o, kind, tag, notes, look = Aussehen, das sie haben sollen }
 local function figuresOnTable()
   local list, sheets, known = {}, sheetInfo(), {}
-  for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
-    for _, o in ipairs(getObjectsWithTag(tag)) do
+  for _, tag in ipairs({ "Enemy", "Character", "Summon", "Guest" }) do
+    for _, o in ipairs(tag == "Guest" and guestsHere() or getObjectsWithTag(tag)) do
       if not known[o.getGUID()] and settled(o) and not F.playing(o) and not state.down[o.getGUID()] then
         known[o.getGUID()] = true
         local kind, notes = kindFor(o, sheets), notesOf(o)
@@ -1108,8 +1155,7 @@ function F.step()
     if want ~= (f.notes and f.notes.model or "standee") then
       -- frisch aufgestellte Figuren erst vom Mod fertig einrichten lassen
       now[guid] = waiting[guid] or Time.time
-      local ok, loaded = pcall(function() return f.o.call("isOnLoadFinished") end)
-      if failed[guid] ~= want and Time.time - now[guid] >= 1.5 and ok and loaded and f.o.getDescription() ~= "" then jobs[#jobs + 1] = { guid = guid, kind = f.kind } end
+      if failed[guid] ~= want and Time.time - now[guid] >= 1.5 and furnished(f.o) and (f.tag == "Guest" or f.o.getDescription() ~= "") then jobs[#jobs + 1] = { guid = guid, kind = f.kind } end
     elseif fresh[guid] then jobs[#jobs + 1] = { guid = guid, kind = f.kind, again = true }
     elseif look then
       local fit = fitOf(f.kind, look)
@@ -1124,7 +1170,7 @@ function F.step()
       -- der Mod hat einem Boss wieder sein dunkles Rot gegeben, zum Beispiel beim Laden
       if look.model == "own" and not look.twin and plateOf(ownOf(f.kind)) then
         local tint = f.o.getColorTint()
-        if bossRed(tint) then f.o.setColorTint(BOSS) elseif FH.on() and near3(tint, MOD_ELITE) then f.o.setColorTint(ELITE) end
+        if bossRed(tint) then f.o.setColorTint(BOSS) elseif near3(tint, FH.on() and MOD_ELITE or MOD_BLUE) then f.o.setColorTint(FH.on() and ELITE or BLUE) end
       end
       -- hat ein Spieler den Gegenstand schräg gedreht oder kommt er so von einem älteren Würfel: gerade rücken, ihr Körper schaut weiter in dieselbe
       -- Richtung. Zweimal hinsehen, vielleicht dreht er sich gerade noch
@@ -1233,7 +1279,7 @@ local function answer(who, victim, after)
       if (F.is3D(o) or state.motion) and settled(o) then
         local name = kindFor(o)
         if name == who then hitter = o
-        elseif D.ownerOf(name) == who and not struck[o.getGUID()] then
+        elseif not state.helpers and D.ownerOf(name) == who and not struck[o.getGUID()] then
           local p = o.getPosition()
           local far = round(math.sqrt((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2) / HEX_W)
           if far <= math.max(1, tonumber(readState(o).range) or 1) then helper = o end
@@ -1259,8 +1305,8 @@ local hurtAt, swungAt = {}, {} -- je GUID: wann zuletzt getroffen, wann zuletzt 
 function F.watch()
   if not state.figures and not state.motion then return end
   local now, victim, changes, list = {}, nil, {}, {}
-  for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
-    for _, o in ipairs(getObjectsWithTag(tag)) do
+  for _, tag in ipairs({ "Enemy", "Character", "Summon", "Guest" }) do
+    for _, o in ipairs(tag == "Guest" and guestsHere() or getObjectsWithTag(tag)) do
       local guid = o.getGUID()
       local here = not isContainer(o) and o.getPosition().y > MIN_Y
       local hp = here and readHp(o) or nil
@@ -1269,7 +1315,7 @@ function F.watch()
       if hp and last and hp ~= last then
         if tag == "Enemy" and hp < last and not victim then victim = o end
         if (hp <= 0) ~= (last <= 0) and o.RPGFigurine and (F.is3D(o) or state.motion) then pcall(function() o.RPGFigurine.die() end) end
-        changes[#changes + 1] = { o = o, guid = guid, enemy = tag == "Enemy", less = hp < last, dead = hp <= 0, risen = last <= 0 }
+        changes[#changes + 1] = { o = o, guid = guid, enemy = tag == "Enemy", late = tag == "Guest" and FH.on(), less = hp < last, dead = hp <= 0, risen = last <= 0 }
       end
       now[guid] = hp
     end
@@ -1277,6 +1323,7 @@ function F.watch()
   points = now
   local striker = victim and auto.who and not busy and auto.who or nil
   if striker and Time.time - (swungAt[victim.getGUID()] or -9) < 1.6 then striker = nil end -- mehrere Klicks sind ein Schlag
+  if striker and CREW.struck(victim.getGUID()) then striker = nil end -- den Schlag hat schon eine Beschwörung vorgeführt
   if not state.motion then
     F.join(list)
     if striker then try(answer, striker, victim) end
@@ -1298,7 +1345,10 @@ function F.watch()
         F.hit(c.o, hx or x, hz or z)
       end
     end
-    if c.less then
+    if c.late then
+      -- den Stand eines Begleiters in Frosthaven erfährt der Würfel erst mit Verspätung: Da zählt nur noch, ob er liegt oder steht
+      if c.dead then F.fall(c.o) elseif c.risen then F.rise(c.o) end
+    elseif c.less then
       local swung = false
       if striker and c.o == victim then
         swungAt[c.guid] = Time.time

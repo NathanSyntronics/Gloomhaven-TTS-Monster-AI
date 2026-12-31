@@ -66,16 +66,13 @@ end
 --- Alle Figuren im Umkreis so lange festhalten: { Objekte }
 local function pin(o, spots, radius)
   local list, mine = {}, o.getGUID()
-  for _, tag in ipairs({ "Enemy", "Character", "Summon", "Has Stats" }) do
-    for _, f in ipairs(getObjectsWithTag(tag)) do
-      local guid = f.getGUID()
-      if guid ~= mine and not isContainer(f) and f.held_by_color == nil and not list[guid] then
-        local p = f.getPosition()
-        for _, s in ipairs(spots) do
-          if (p.x - s.x) ^ 2 + (p.z - s.z) ^ 2 < radius * radius then
-            list[guid] = f
-            break
-          end
+  for _, f in ipairs(FH.figures()) do
+    if f.getGUID() ~= mine and f.held_by_color == nil then
+      local p = f.getPosition()
+      for _, s in ipairs(spots) do
+        if (p.x - s.x) ^ 2 + (p.z - s.z) ^ 2 < radius * radius then
+          list[f.getGUID()] = f
+          break
         end
       end
     end
@@ -104,6 +101,7 @@ end
 
 --- Anzeige der Figur weiter zu den Spielern drehen; der Mod richtet sie nur nach, wenn ein Spieler die Figur dreht
 local function frameTo(o, yaw)
+  if FH.piece(o) then return end -- Begleiter in Frosthaven: ihre Anzeige führt der Mod allein
   pcall(function() o.UI.setAttribute("Frame", "rotation", (yaw % 360 - 90) .. " 270 90") end)
 end
 
@@ -375,15 +373,13 @@ end
 local function inTheWay(o, a, b)
   local top, dx, dz = nil, b.x - a.x, b.z - a.z
   local length = dx * dx + dz * dz
-  for _, tag in ipairs({ "Enemy", "Character", "Summon", "Has Stats" }) do
-    for _, f in ipairs(getObjectsWithTag(tag)) do
-      if f.getGUID() ~= o.getGUID() and not isContainer(f) then
-        local p = f.getPosition()
-        local t = length > 0 and clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length) or 0
-        if p.y > MIN_Y and (a.x + t * dx - p.x) ^ 2 + (a.z + t * dz - p.z) ^ 2 < 1.24 ^ 2 then
-          local ok, box = pcall(function() return f.getBounds() end)
-          if ok and box then top = math.max(top or 0, box.center.y + box.size.y / 2) end
-        end
+  for _, f in ipairs(FH.figures()) do
+    if f.getGUID() ~= o.getGUID() then
+      local p = f.getPosition()
+      local t = length > 0 and clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length) or 0
+      if p.y > MIN_Y and (a.x + t * dx - p.x) ^ 2 + (a.z + t * dz - p.z) ^ 2 < 1.24 ^ 2 then
+        local ok, box = pcall(function() return f.getBounds() end)
+        if ok and box then top = math.max(top or 0, box.center.y + box.size.y / 2) end
       end
     end
   end
@@ -621,17 +617,15 @@ end
 
 --- In welche Richtung ist am meisten Platz zum Umfallen? Am liebsten weg vom Angreifer
 local function roomAround(o, ux, uz)
-  local p, best, bx, bz = o.getPosition(), -99, ux, uz
+  local p, best, bx, bz, others = o.getPosition(), -99, ux, uz, FH.figures()
   for i = 0, 11 do
     local a = math.rad(i * 30)
     local x, z, free = math.sin(a), math.cos(a), 9
-    for _, tag in ipairs({ "Enemy", "Character", "Summon" }) do
-      for _, f in ipairs(getObjectsWithTag(tag)) do
-        if f.getGUID() ~= o.getGUID() and not isContainer(f) then
-          local q = f.getPosition()
-          local d = math.sqrt((q.x - p.x - x * 1.1) ^ 2 + (q.z - p.z - z * 1.1) ^ 2)
-          if d < free then free = d end
-        end
+    for _, f in ipairs(others) do
+      if f.getGUID() ~= o.getGUID() then
+        local q = f.getPosition()
+        local d = math.sqrt((q.x - p.x - x * 1.1) ^ 2 + (q.z - p.z - z * 1.1) ^ 2)
+        if d < free then free = d end
       end
     end
     local worth = math.min(free, 1.6) + 0.35 * (x * ux + z * uz)

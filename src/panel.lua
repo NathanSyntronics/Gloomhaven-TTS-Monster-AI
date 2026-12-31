@@ -10,7 +10,7 @@ local TOP_PART, FOOT = 728, 176                 -- Höhe über den Seiten und de
 local BUTTON_COLOR = { go = "#1D3B22", ask = "#4A3515", busy = "#262626" }
 local NORMAL, FADED = "#CDAE88", "#6E5D4B"
 -- Erklärungen in der Hilfezeile
-local HELP = { next = "t_next", undo = "t_undo", other = "t_other", new = "t_new", grid = "t_grid", looks = "t_looks", language = "t_language", auto = "t_auto",
+local HELP = { next = "t_next", undo = "t_undo", other = "t_other", new = "t_new", grid = "t_grid", looks = "t_looks", language = "t_language", auto = "t_auto", helpers = "t_helpers",
   effects = "t_effects", random = "t_random", figures = "t_figures", paper = "t_paper", motion = "t_motion", calm = "t_calm", group = "t_group", more = "t_more", back = "t_back", kind = "t_kind", l_figure = "t_l_figure", l_color = "t_l_color",
   l_size = "t_l_size", l_part = "t_l_part", l_attack = "t_l_attack", l_turn = "t_l_turn", l_mode = "t_l_mode", l_own = "t_l_own", l_reset = "t_l_reset" }
 
@@ -67,10 +67,10 @@ local function drawBig()
     label, color = "…", "busy"
   elseif run then
     local nxt = run.queue[run.index + 1]
-    label, kind = nxt and tx("p_next", { name = nxt.name .. (nxt.elite and tx("elite") or "") }) or tx("p_finish", { kind = run.group.kind }), run.group.kind
+    label, kind = nxt and tx("p_next", { name = nxt.name .. (nxt.elite and tx("elite") or "") }) or tx("p_finish", { kind = run.group.kind }), run.group.face or run.group.kind
   else
     local g = nextGroup()
-    label, kind = g and string.format("%02d", g.ini) .. " " .. g.kind or tx("p_monsters"), g and g.kind
+    label, kind = g and string.format("%02d", g.ini) .. " " .. g.kind or tx("p_monsters"), g and (g.face or g.kind)
     start = g and tx("b_start", { name = label }) or tx("b_none")
   end
   B.draw(start or busy and not prompt and "..." or label, start and not kind and "busy" or color)
@@ -81,25 +81,25 @@ end
 
 local function drawMain()
   put("h_set", tx("h_set"))
-  for id, on in pairs({ auto = state.auto, effects = state.effects, random = state.random, figures = state.figures, paper = state.paper, motion = state.motion, calm = state.idle }) do
+  for id, on in pairs({ auto = state.auto, helpers = state.helpers, effects = state.effects, random = state.random, figures = state.figures, paper = state.paper, motion = state.motion, calm = state.idle }) do
     put(id .. "_t", tx(id == "motion" and on and not state.limbs and "s_motion_whole" or "s_" .. id))
     tick(id, on)
   end
-  put("h_groups", tx("h_groups"))
+  put("h_groups", tx(state.helpers and "h_round" or "h_groups"))
   local n = math.min(#groupsShown, ROWS)
   for i = 1, ROWS do
     local g = groupsShown[i]
     show("g" .. i .. "_g", g ~= nil)
     if g then
       local over = g.done or g.marked
-      icon("g" .. i .. "_i", g.kind)
+      icon("g" .. i .. "_i", g.face or g.kind)
       put("g" .. i .. "_n", g.ini and string.format("%02d", g.ini) or "--", over and FADED or "#F0C36D")
       put("g" .. i .. "_t", g.kind .. (g.ally and tx("ally") or ""), over and FADED or NORMAL)
       put("g" .. i .. "_c", "× " .. g.count)
       show("g" .. i .. "_on", over and true or false)
     end
   end
-  return 746 + n * 96
+  return 828 + n * 96
 end
 
 local function drawAsk()

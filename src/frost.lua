@@ -115,6 +115,25 @@ function FH.edit(o, change)
   return new or o
 end
 
+--- Ist das eine Figur? In beiden Mods zählen auch die, die ein Szenario mitbringt
+function FH.isFigure(o)
+  if hasTag(o, "Enemy") or hasTag(o, "Character") or hasTag(o, "Summon") or hasTag(o, "Has Stats") then return true end
+  local s = FH.piece(o)
+  return s ~= nil and s.type == "figure"
+end
+
+--- Alle Figuren auf dem Tisch
+function FH.figures()
+  local list, known = {}, {}
+  for _, tag in ipairs({ "Enemy", "Character", "Summon", FH.on() and "Terrain" or "Has Stats" }) do
+    for _, o in ipairs(getObjectsWithTag(tag)) do
+      local guid = o.getGUID()
+      if not known[guid] and not isContainer(o) and FH.isFigure(o) then list[#list + 1], known[guid] = o, true end
+    end
+  end
+  return list
+end
+
 --- Zustände in der Liste eines solchen Teils: name um n vermehren (n < 0: vermindern)
 function FH.count(list, name, n)
   for i = #list, 1, -1 do

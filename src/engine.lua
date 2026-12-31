@@ -254,12 +254,18 @@ local TRAP = 1000
 -- snares = Fallen wirken auch auf Fliegende und Springende, und zwar auf jedem Feld
 E.careless, E.snares = false, false
 
+--- Greift die eine Figur die andere an? prey = ein Ziel des Szenarios, das zerstört werden soll: Dafür interessiert sich nur, wer für die Helden kämpft (hunts)
+local function foes(mover, f)
+  return f.team ~= mover.team and (f.team ~= "N" or f.prey and mover.hunts) and not f.invisible and not f.dead
+end
+
 local function canPass(board, mover, mode, h)
   if h.blocked then return false end
   if mode ~= "walk" then return true end
   if h.obst then return false end
   local o = board.occ[h.k]
-  return not o or o == mover or o.team == mover.team
+  -- an einem Gegenstand der eigenen Seite kommt zu Fuß auch niemand vorbei
+  return not o or o == mover or o.team == mover.team and not o.thing
 end
 
 local function canEnd(board, mover, mode, h)
@@ -577,12 +583,13 @@ end
 local NO_ATTACK = { range = 1, target = 1 }
 
 --- Fokus bestimmen: kürzester Weg zu einem Angriffsfeld, dann Nähe, dann Initiative.
+--- only = statt der Gegner zählt nur diese Figur: Dann geht es darum, zu ihr zu laufen.
 --- Rückgabe: ctx mit focus (oder nil) und ties (Liste, wenn die Regeln keinen Sieger liefern)
-function E.focus(board, mover, mode, att, forced)
+function E.focus(board, mover, mode, att, forced, only)
   local ctx = { board = board, mover = mover, mode = mode, att = att or NO_ATTACK, rank = {}, enemies = {} }
   local start = E.rangeFrom(board, mover.k)
   for _, f in ipairs(board.figs) do
-    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead then
+    if only and f == only or not only and foes(mover, f) then
       ctx.enemies[#ctx.enemies + 1] = f
       ctx.rank[f] = { cost = BIG, dist = start[f.k] or BIG, ini = f.ini or BIG }
     end
@@ -715,7 +722,7 @@ E.route = function(ctx, k) return route(ctx.paths, k) end
 local function alongside(board, mover, path)
   local list, once = {}, {}
   for _, f in ipairs(board.figs) do
-    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead and not once[f.body or 0] then
+    if foes(mover, f) and not once[f.body or 0] then
       for _, k in ipairs(path) do
         if (E.rangeFrom(board, k)[f.k] or 9) <= 1 then
           list[#list + 1] = f
@@ -781,7 +788,7 @@ function E.forced(board, source, fig, n, pull)
       local nk = (board.geo.nb[k] or {})[d]
       if nk and dist[nk] == dist[k] + (pull and -1 or 1) then
         local h, o, length = board.hex[nk], board.occ[nk], #path
-        if not h.blocked and not h.obst and (not o or o.team == fig.team) then
+        if not h.blocked and not h.obst and (not o or o.team == fig.team and not o.thing) then
           path[#path + 1] = nk
           -- auf Eis rutscht die Figur in derselben Richtung weiter
           while h.ice and slides do
@@ -856,7 +863,7 @@ function E.targets(board, mover, att, focus, rank)
   local ctx = { board = board, mover = mover, att = att, rank = {}, enemies = {} }
   local start = E.rangeFrom(board, mover.k)
   for _, f in ipairs(board.figs) do
-    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead then
+    if foes(mover, f) then
       ctx.enemies[#ctx.enemies + 1] = f
       ctx.rank[f] = rank and rank[f] or { cost = 0, dist = start[f.k] or BIG, ini = f.ini or BIG }
     end
