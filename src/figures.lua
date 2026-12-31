@@ -737,6 +737,8 @@ local function relink(guid, new)
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
+F.relink = relink
+
 --- Körper aus Daten entstehen lassen und warten, bis das Skript des Mods darin läuft. Rückgabe: Objekt oder nil
 local function build(data, pos, angle)
   local new = nil

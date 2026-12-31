@@ -49,7 +49,8 @@ function FH.notes(fresh)
     rooms = {}
     for _, r in pairs(scenario.openRooms) do rooms[tostring(r)] = true end
   end
-  memory, taken = { decks = decode(parts.monsterAbilityController), rooms = rooms, elements = (decode(parts["gloom.GameController"]) or {}).elements }, Time.time
+  memory, taken = { decks = decode(parts.monsterAbilityController), rooms = rooms, elements = (decode(parts["gloom.GameController"]) or {}).elements,
+    scenario = scenario and type(scenario.scenarioId) == "string" and scenario.scenarioId or nil }, Time.time
   return memory
 end
 
@@ -67,15 +68,76 @@ function FH.deckOf(kind)
   return D.fh.deckOf[kind] or kind
 end
 
+-- ---------------------------------------------------------------- Figuren und Ziele des Szenarios
+
+-- Begleiter und Ziele stellt der Mod wie Geländeteile auf: Sie haben kein eigenes Skript, ihre Trefferpunkte und Zustände führt er selbst. Lesen lassen
+-- sie sich in dem Zustand, den er beim Speichern notiert (FH.notes(true)); ändert man den und lädt das Teil neu, übernimmt er ihn
+local parsed = {} -- Kennung -> { Zustand als Text, gelesen }
+local function stateOf(o)
+  local guid, text = o.getGUID(), o.script_state or ""
+  local p = parsed[guid]
+  if not p or p[1] ~= text then
+    p = { text, decode(text) or false }
+    parsed[guid] = p
+  end
+  return p[2] or nil
+end
+
+--- Zustand einer Figur oder eines Ziels des Szenarios; nil = etwas anderes
+function FH.piece(o)
+  if not FH.on() or not hasTag(o, "Terrain") then return nil end
+  local s = stateOf(o)
+  return s and (s.type == "figure" or s.type == "objective") and s or nil
+end
+
+--- Derselbe Zustand in der Form, die auch Monster haben
+function FH.likeMonster(s)
+  local t, hp = { conditions = {} }, type(s.health) == "table" and s.health or {}
+  if (tonumber(hp.maximum) or 0) > 0 then t.health = { value = tonumber(hp.value) or 0, max = tonumber(hp.maximum) } end
+  for _, c in pairs(type(s.conditions) == "table" and s.conditions or {}) do
+    if type(c) == "table" and type(c.name) == "string" then t.conditions[c.name] = { current = tonumber(c.value) or 1 } end
+  end
+  local stats = type(s.stats) == "table" and s.stats or {}
+  t.movement, t.attack = { value = tonumber(stats.movement) or 0, type = stats.movementType }, type(stats.attack) == "table" and stats.attack or { value = tonumber(stats.attack) or 0 }
+  return t
+end
+
+--- Trefferpunkte oder Zustände ändern: change verändert den Zustand (ein Zustand der Liste ist { name, value }). Rückgabe: das neu geladene Teil
+function FH.edit(o, change)
+  FH.notes(true)
+  local s, guid = decode(o.script_state), o.getGUID()
+  if not s then return o end
+  s.conditions = type(s.conditions) == "table" and s.conditions or {}
+  change(s)
+  o.script_state = JSON.encode(s)
+  local new = o.reload() or getObjectFromGUID(guid)
+  if new ~= nil then F.relink(guid, new) end
+  return new or o
+end
+
+--- Zustände in der Liste eines solchen Teils: name um n vermehren (n < 0: vermindern)
+function FH.count(list, name, n)
+  for i = #list, 1, -1 do
+    if list[i].name == name then
+      -- mehr als einmal gibt es dort keinen Zustand
+      local left = n > 0 and 1 or (tonumber(list[i].value) or 1) + n
+      if left > 0 then list[i].value = left else table.remove(list, i) end
+      return
+    end
+  end
+  if n > 0 then list[#list + 1] = { name = name, value = 1 } end
+end
+
 -- ---------------------------------------------------------------- Spielbrett
 
 local KIND = { corridor = "conn", obstacle = "obst", ["difficult-terrain"] = "diff", ["hazardous-terrain"] = "hazard", ["icy-terrain"] = "ice", trap = "trap", door = "door",
-  wall = "wall", treasure = "token", ["pressure-plate"] = "none", objective = "block", figure = "block" }
---- Art eines Geländeteils; block = Ziel oder Figur des Szenarios, sie besetzt ihr Feld. nil = kein Geländeteil
+  wall = "wall", treasure = "token", ["pressure-plate"] = "none", objective = "block", figure = "figure" }
+--- Art eines Geländeteils; block = Ziel des Szenarios, es besetzt sein Feld, figure = Figur des Szenarios. nil = kein Geländeteil
 function FH.terrain(o)
   if not hasTag(o, "Terrain") then return nil end
   if hasTag(o, "Start Area") then return "none" end
-  local s = decode(o.script_state)
+  if trim(o.getName()) == "Shadow" then return "shadow" end -- Schattenmarke eines Helden
+  local s = stateOf(o)
   -- von Hand aus der Schachtel genommen: Der Mod hält das Teil dann für einen Durchgang, bis jemand seine Art einstellt
   if (not s or not s.type or s.type == "corridor") and o.getName():find("Trap$") then return "trap" end
   return s and KIND[s.type] or "none", o.getName():find("Water") ~= nil
@@ -171,15 +233,29 @@ function FH.colorOf(class)
   if seat and SEATS[seat] then return SEATS[seat], class end
 end
 
---- Platz des Nachziehstapels der Modifikatorkarten. class = nil: der Stapel der Monster
-function FH.deckSpot(class)
+--- Platz des Nachziehstapels der Modifikatorkarten. class = nil: der Stapel der Monster, side = "Ally": der ihrer Verbündeten
+function FH.deckSpot(class, side)
   if class then
     local mat = matOf(seatOf(class))
     return mat and mat.positionToWorld({ -0.353, 0.1, -0.699 }) or nil
   end
   for _, mat in ipairs(getObjectsWithTag("Attack Modifier Mat")) do
-    if mat.memo == "Monster" then return mat.positionToWorld(mat.getSnapPoints()[1].position) end
+    if mat.memo == (side or "Monster") then return mat.positionToWorld(mat.getSnapPoints()[1].position) end
   end
+end
+
+--- Eine Bless- oder Curse-Karte aus dem Vorrat in das Deck der Verbündeten mischen. Der Mod hat dafür nur die beiden Symbole auf der Matte; das hier ist
+--- genau das, was sie tun
+function FH.mix(bag, spot)
+  local pile = pileAt(spot)
+  local card = bag.takeObject({ smooth = false })
+  if pile == nil then
+    card.setPosition({ spot.x, spot.y + 0.3, spot.z })
+    card.setRotation({ 0, 180, 180 })
+    return
+  end
+  local deck = pile.putObject(card) or pile
+  deck.shuffle()
 end
 
 --- Initiative der ausgespielten Karten, falls der Tracker leer ist (nach dem Laden): links auf der Matte liegt die führende Karte

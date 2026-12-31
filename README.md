@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 2.8. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 2.9. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -19,7 +19,8 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - It puts shield and retaliate from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. Attack bonuses are not shown, the cube remembers them and adds them up. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
 - When a monster loots, the coins or loot tokens within its range leave the board. Treasure chests stay.
 - It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
-- In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act.
+- In Frosthaven it also knows icy terrain (whoever walks onto it slides on), the conditions Bane, Brittle and Ward, monsters that are your allies, wild elements, and cards that let another monster act. Bless and Curse for your allies go into their own modifier deck.
+- Allies that a scenario brings along are enemies of the monsters, just like the characters. So are the objects that you have to protect in Frosthaven. If the cube is wrong about a piece, right-click it and choose "Monsters attack this: yes/no".
 - Its green button is also at the bottom of the mod's own "Enemy Interface". So the cube can lie anywhere at the edge of the table.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
 - It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
@@ -36,7 +37,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - Apply the special rules of the scenario. The cube does not know them.
 - Move a monster that a card lets you control. The cube tells you when it is that monster's turn and waits.
 - Carry out some special actions of bosses. The cube tells you which ones. If they come in the middle of a turn, it waits for the green button and then goes on.
-- In Frosthaven: shuffle Bless and Curse for allied monsters into the right deck.
+- Play the turns of allies that the scenario brings along, then click their row in the tracker. "Autoplay" waits for that.
 
 ## Installation
 
@@ -80,8 +81,11 @@ Some cards of the characters change what a monster does in its own turn. The cub
 - **Cards in the active area.** They count while they lie face up on one of the spaces for active abilities of the player mat. A card in the play area does not count.
 - **Cards with a marker on a monster.** They need the class marker of the character on the monster, and the card face up on the player mat. If several cards could have put the marker there, the cube asks once for each monster.
 - **Items** that change focus, conditions, push or pull count while they lie face up on the player mat.
+- **Items with an effect until the end of the round** (Frosthaven) count from the moment you turn them sideways or face down. The chat tells what that means for the monsters.
 
-If both halves of a card could stay on the table, the cube asks once per round which one is in play. If a marker only makes sense together with such a card and none lies open, the chat tells you.
+In Frosthaven, some cards also work while a monster is on its way: they hurt it as it comes close, set off a trap or build a new one. If a character may act as soon as a monster stops next to them, the monster waits. For an item, the cube asks first whether you want to use it. The green button goes on.
+
+If both halves of a card could stay on the table, the cube asks whether the effect applies. A "No" counts as long as the card lies there, a "Yes" for the round. If a marker only makes sense together with such a card and none lies open, the chat tells you.
 
 ## Traps with an effect of their own
 
@@ -115,6 +119,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **2.9** (31 December 2026): Monsters attack the allies that a scenario brings along, in both mods, and the objects that you have to protect in Frosthaven. The cube knows 20 more cards, 8 more items and 3 more summons that change a monster's turn, nearly all of them from Frosthaven. Bless and Curse for allied monsters go into the right deck. Fixed: in Frosthaven, monsters ignored allies whose figure is that of a monster.
 - **2.8** (31 December 2026): Figures can move in three more ways: wheels turn while something drives, propellers keep spinning, and legs stretch out in a jump. The rules and the controls are the same as in 2.7. Our own table now has a figure for every monster, hero and helper of both mods; like all figures, they are not part of this repository.
 - **2.7** (31 December 2026): The cube works exactly like 2.6, so there is no need to update. This version belongs to another set of figures for our own table: the bosses that only live in Frosthaven. Like all figures, they are not part of this repository.
 - **2.6** (30 December 2026): The cube works exactly like 2.5, so there is no need to update. This version belongs to a new set of figures for our own table, the ordinary monsters that only live in Frosthaven. Like all figures, they are not part of this repository.
@@ -161,7 +166,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
 - `src/modbar.lua` puts the button into the interface of the mod.
-- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/cure.lua` holds the remedies for stuck bars.
+- `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/escort.lua` knows the allies and objects of a scenario, `src/cure.lua` holds the remedies for stuck bars.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
 The tests are not included because they run on scripts of the mod.

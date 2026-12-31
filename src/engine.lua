@@ -250,6 +250,9 @@ end
 -- Kosten werden als trapCount * 1000 + Bewegungspunkte geführt: Fallen und gefährliches Gelände
 -- werden nur betreten, wenn es gar keinen anderen Weg gibt.
 local TRAP = 1000
+-- Karten und Gegenstände der Spieler können das für einen Zug ändern: careless = das Monster achtet nicht auf solche Felder,
+-- snares = Fallen wirken auch auf Fliegende und Springende, und zwar auf jedem Feld
+E.careless, E.snares = false, false
 
 local function canPass(board, mover, mode, h)
   if h.blocked then return false end
@@ -267,14 +270,15 @@ local function canEnd(board, mover, mode, h)
 end
 
 local function stepCost(mode, h)
-  if mode ~= "walk" then return 1 end
-  return (h.diff and 2 or 1) + ((h.trap or h.hazard) and TRAP or 0)
+  local bad = E.careless and 0 or TRAP
+  if mode ~= "walk" then return 1 + (E.snares and h.trap and bad or 0) end
+  return (h.diff and 2 or 1) + ((h.trap or h.hazard) and bad or 0)
 end
 
 -- Aufschlag, wenn ein Sprung auf diesem Feld endet (das letzte Feld zählt als normale Bewegung)
 local function landing(mode, h)
   if mode ~= "jump" then return 0 end
-  return (h.diff and 1 or 0) + ((h.trap or h.hazard) and TRAP or 0)
+  return (h.diff and 1 or 0) + ((h.trap and not E.snares or h.hazard and not (E.snares and h.trap)) and not E.careless and TRAP or 0)
 end
 
 --- Ein Schritt von Feld k in Richtung d. Auf Eis (Frosthaven) rutscht jeder, der geht, in derselben Richtung weiter, ohne dafür Bewegung auszugeben,
@@ -292,7 +296,7 @@ local function step(board, mover, mode, k, d)
     via = via or {}
     via[#via + 1] = n
     n, h = nk, nh
-    c = c + ((h.trap or h.hazard) and TRAP or 0)
+    c = c + ((h.trap or h.hazard) and not E.careless and TRAP or 0)
   end
   return n, c, via
 end
@@ -472,6 +476,13 @@ local function cellId(cells)
   return table.concat(t, ",")
 end
 
+--- Ein weiteres Ziel neben dem Fokus? Ein großes Ziel steht auf mehreren Feldern (body), lässt sich aber nur einmal angreifen
+local function apart(e, focus, extras)
+  if e == focus or e.body and e.body == focus.body then return false end
+  if e.body then for _, x in ipairs(extras) do if x.body == e.body then return false end end end
+  return true
+end
+
 --- Beste Angriffsmöglichkeit von Feld k auf den Fokus.
 --- Rückgabe: nil oder { focusDis, extras = {Figuren}, extraDis, cells = {Felder des Flächenangriffs} }
 --- quick = true prüft nur, ob der Angriff überhaupt möglich ist.
@@ -504,7 +515,7 @@ function E.option(ctx, k, focus, quick)
           if quick then return true end
           local extras, extraDis = {}, 0
           for _, e in ipairs(ctx.enemies) do
-            if e ~= focus and hit[e.k] and E.los(board, k, e.k) then
+            if apart(e, focus, extras) and hit[e.k] and E.los(board, k, e.k) then
               extras[#extras + 1] = e
               if att.ranged and dist[e.k] == 1 then extraDis = extraDis + 1 end
             end
@@ -529,7 +540,7 @@ function E.option(ctx, k, focus, quick)
   local extras = {}
   if att.all or att.target > 1 then
     for _, e in ipairs(ctx.enemies) do
-      if e ~= focus and visible(board, k, e, att.range) then extras[#extras + 1] = e end
+      if apart(e, focus, extras) and visible(board, k, e, att.range) then extras[#extras + 1] = e end
     end
     table.sort(extras, function(x, y) return rankLess(ctx.rank[x], ctx.rank[y]) end)
     if not att.all then
@@ -609,7 +620,8 @@ function E.focus(board, mover, mode, att, forced)
     local rb = ctx.rank[best]
     for _, e in ipairs(ctx.enemies) do
       local r = ctx.rank[e]
-      if r.cost == rb.cost and r.dist == rb.dist and (r.ini == rb.ini or not e.ini or not best.ini) then
+      -- eine Initiative unter 0 heißt: sicher zuerst an der Reihe, auch wenn die der anderen nicht bekannt ist
+      if r.cost == rb.cost and r.dist == rb.dist and (r.ini == rb.ini or rb.ini >= 0 and (not e.ini or not best.ini)) then
         ctx.ties[#ctx.ties + 1] = e
       end
     end
@@ -701,12 +713,13 @@ E.route = function(ctx, k) return route(ctx.paths, k) end
 
 --- Gegner auf einem der Felder oder direkt daneben
 local function alongside(board, mover, path)
-  local list = {}
+  local list, once = {}, {}
   for _, f in ipairs(board.figs) do
-    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead then
+    if f.team ~= mover.team and f.team ~= "N" and not f.invisible and not f.dead and not once[f.body or 0] then
       for _, k in ipairs(path) do
         if (E.rangeFrom(board, k)[f.k] or 9) <= 1 then
           list[#list + 1] = f
+          if f.body then once[f.body] = true end
           break
         end
       end
@@ -820,6 +833,20 @@ function E.emptyNear(board, fig, around, wet)
       if near == best then list[#list + 1] = k end
     end
   end
+  return list
+end
+
+--- Die leeren Felder, die einem Feld am nächsten liegen (es selbst, falls dort niemand mehr steht)
+function E.emptyAround(board, k)
+  local best, list = BIG, {}
+  for n, dist in pairs(E.rangeFrom(board, k)) do
+    local h = board.hex[n]
+    if dist <= best and not h.blocked and not h.obst and not h.trap and not h.hazard and not h.ice and not h.token and not h.diff and not board.occ[n] then
+      if dist < best then best, list = dist, {} end
+      list[#list + 1] = n
+    end
+  end
+  table.sort(list)
   return list
 end
 

@@ -67,20 +67,45 @@ local function remove(o, stands)
   end
 end
 
---- Gefährliche Felder auf einem Weg: Wer geht, spürt jedes, wer springt nur das letzte, wer fliegt keines
+--- Gefährliche Felder auf einem Weg: Wer geht, spürt jedes, wer springt nur das letzte, wer fliegt keines. Eine Karte kann Fallen für alle gefährlich machen
 function TRAP.on(board, path, i, mode)
   local h = board.hex[path[i]]
+  if h and h.trap and E.snares then return true end
   return h ~= nil and (h.trap or h.hazard) and (mode == "walk" or mode == "jump" and i == #path) or false
 end
 
+local put = nil
+--- Eine ausgelöste Falle entsteht auf dem nächsten leeren Feld noch einmal, mit halbem Schaden. Rückgabe: true, wenn die Spieler sie hinlegen müssen
+local function again(world, k, kind, effects, card)
+  local want = {}
+  for _, e in ipairs(effects) do want[e.name] = e.name == "Damage" and math.floor(e.n / 2) or e.n end
+  if (want.Damage or 0) < 1 then return false end
+  local free = E.emptyAround(world.board, k)
+  if #free == 0 then return false end
+  local what = tx("lay_trap", { list = TRAP.listOf(want) })
+  local options, fields = onHexes(world.lat, free)
+  local pick = decide(free, tx("ask_lay", { name = card, what = what }), options, fields)
+  if not pick then return false end -- abgebrochen
+  local spot = free[pick]
+  actionLines[#actionLines + 1] = hexOutline(world.lat, spot, GREEN, 0.75, 0.1, solids())
+  showLines()
+  local new = put(world, spot, "trap", kind, want)
+  local h = world.board.hex[spot]
+  h.trap, h.pieces = true, new and { new } or nil
+  if new then say(tx("laid", { name = card, what = what, tie = "" }), GREEN) else say(tx("lay_hand", { what = what }), GOLD) end
+  return not new
+end
+
 --- Das Monster hat gerade diese Felder betreten. Rückgabe: true, wenn die Spieler die Wirkung erst eintragen müssen
-function TRAP.spring(board, fig, list)
-  local wait = false
+function TRAP.spring(world, fig, list)
+  local wait, board = false, world.board
   for _, k in ipairs(list) do
     local h = board.hex[k]
     if h.hazard and not fig.dead then
       local n = hazard()
-      if n and state.effects then
+      local spared = n ~= 0 and fig.team == "M" and LAID.has(board.figs, "spare", true)
+      if spared then say(tx("hazard_spared", { name = fig.name, card = spared }), GOLD)
+      elseif n and state.effects then
         if n > 0 then hurt(fig, n, tx("hazard_why")) end
       else
         broadcastToAll(tx("hazard_hand", { name = fig.name, list = n and tx("damage_n", { n = n }) or "?" }), GOLD)
@@ -105,6 +130,8 @@ function TRAP.spring(board, fig, list)
           any = any or #effects > 0
           if #effects > 0 and state.effects and not odd then
             broadcastToAll(tx(bare and "trap_level" or "trap_on", { name = fig.name, list = table.concat(names, ", ") }), GOLD)
+            local kind = trim(o.getName())
+            h.trap, h.pieces = nil, nil
             remove(o, fig.obj)
             for _, e in ipairs(effects) do
               if fig.dead then break end
@@ -114,6 +141,10 @@ function TRAP.spring(board, fig, list)
                 if done ~= "" then say("   " .. e.name .. done, GREY) end
               end
             end
+            -- wer in der Falle gestorben ist, macht sein Feld frei
+            if fig.dead and board.occ[fig.k] == fig then board.occ[fig.k] = nil end
+            local card = effects[1].name == "Damage" and effects[1].n >= 2 and LAID.has(board.figs, "again")
+            if card and again(world, k, kind, effects, card) then wait = true end
           elseif #effects > 0 then
             broadcastToAll(tx("trap_hand", { name = fig.name, list = table.concat(names, ", ") }), GOLD)
             wait = true
@@ -124,7 +155,7 @@ function TRAP.spring(board, fig, list)
         broadcastToAll(tx("trap_unknown", { name = fig.name }), GOLD)
         wait = true
       end
-      h.trap, h.pieces = nil, nil
+      if h.pieces == pieces or #pieces == 0 then h.trap, h.pieces = nil, nil end
     end
   end
   return wait
@@ -143,6 +174,8 @@ local function listOf(want)
   for _, list in ipairs({ CHOICES, LATER }) do for _, c in ipairs(list) do if want[c] then names[#names + 1] = c end end end
   return table.concat(names, ", ")
 end
+
+TRAP.listOf = listOf
 
 --- Wirkung auf der Falle eintragen. want = Name -> Anzahl
 local function write(o, want)
@@ -291,7 +324,7 @@ local function lying(name, p, old, want)
 end
 
 --- Ein Teil hinlegen. Rückgabe: Objekt oder nil, wenn der Mod es nicht hergibt
-local function put(world, k, kind, name, want)
+function put(world, k, kind, name, want)
   if not name then return nil end
   local x, z = hexToWorld(world.lat, E.unkey(k))
   local base, thick = world.lat.y or TOP, FH.on() and 0 or TILE
