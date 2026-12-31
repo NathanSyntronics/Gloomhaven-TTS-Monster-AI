@@ -1117,6 +1117,7 @@ function wild.walk(rig, home, phase)
   elseif m == "slither" then add("yaw", 6 * s) add("roll", 4 * cos(phase * 2 * pi)) add("squash", 0.05 * sin(phase * 4 * pi)) add("head", 6 * sin(phase * 4 * pi)) add("lean", 5) add("tent", 12 * s)
   elseif m == "scuttle" then add("yaw", 7 * s) add("y", 0.03 * abs(sin(phase * 6 * pi))) add("roll", 3 * sin(phase * 6 * pi)) add("step", phase) add("tent", 5 * s)
   elseif m == "waddle" then add("roll", 9 * s) add("y", 0.04 * abs(s)) add("step", phase) add("tent", 12 * s) add("lean", 4)
+  elseif m == "drive" then add("step", phase) add("y", 0.012 * abs(sin(phase * 8 * pi))) add("lean", 1.5) add("roll", 0.8 * sin(phase * 6 * pi))
   elseif m == "roll" then add("roller", 360 * phase * 0.72)
   elseif m == "fly" then add("y", rig.style.hov and 0.06 or 0.20) add("lean", 14) add("fly", 1)
   elseif m == "swarm" then add("lean", 0) add("dash", 0.10) add("fly", 1)
@@ -1209,7 +1210,9 @@ function wild.pose(rig, o, t)
     elseif n:match("^saw") then
       -- läuft im Leerlauf langsam und kreischt erst beim Zuschlagen; saw2 und saw4 greifen als Zahnräder in ihre Nachbarn und laufen andersherum
       local way = (n == "saw2" or n == "saw4") and -1 or 1
-      p[n] = axis(q.dir[1], q.dir[2], q.dir[3], way * (abs(o.tent or 0) > 6 and t * 760 % 360 or round(2, t)) * spin)
+      -- rotor: ein Propeller, der im Flug und beim Zustoßen schneller läuft
+      p[n] = axis(q.dir[1], q.dir[2], q.dir[3], way * ((abs(o.tent or 0) > 6 or rig.style.rotor and (o.fly or 0) > 0.5) and t * 760 % 360 or round(rig.style.rotor or 2, t)) * spin)
+    elseif n:match("^roll%d") then p[n] = axis(q.dir[1], q.dir[2], q.dir[3], (o.step or 0) * 720 % 360) -- Räder drehen sich nur beim Fahren
     elseif n:match("^spin") then p[n] = turn(0, round(1, t) * spin)
     elseif rig.style.fade and n:match("^ring") and (o.droop or 0) > 0.98 then p.size[n] = 0.01 -- Gedankenringe erlöschen mit ihrem Wesen
     elseif n == "ringA" then p[n] = qmul(axis(1, 0, 0.3, 14 * beat(2, t)), turn(0, round(1, t) * spin))
@@ -1236,6 +1239,7 @@ function wild.pose(rig, o, t)
       elseif (o.sink or 0) > 0.05 and q.dir[1] ^ 2 + q.dir[3] ^ 2 > 0.04 then
         -- sackt zusammen: die Beine spreizen sich, statt im Boden zu verschwinden
         p[n] = axis(q.dir[3], 0, -q.dir[1], -120 * o.sink)
+      elseif rig.style.move == "hop" and (o.y or 0) > 0.03 then p[n] = axis(q.dir[3], 0, -q.dir[1], 95 * o.y) -- im Sprung strecken sich die Beine
       end
     elseif n:match("^s%d") then p.move[n] = { 0.02 * beat(2, t, seed), 0.05 * live * beat(4, t, seed) - 0.6 * (o.fall or 0), 0.03 * beat(3, t, seed) }
       if (o.droop or 0) >= 1 then p.size[n] = 0.01 end
