@@ -1059,6 +1059,11 @@ function wild.idle(rig, home, t, w)
   elseif rig.at.c1 or st.fall == "sink" then
     -- Schwärme und schwere Dinge aus Stein wiegen sich nicht; eine Stachelkugel ruckt hin und her
     if st.move == "roll" then more("roller", 5 * beat(2, t)) end
+  elseif st.beats then
+    -- ein Herz: zwei kurze Stöße, dann eine Pause
+    local u, k = t % 1.2, m == "stun" and 0.5 or 1
+    local function knock(at, long) local d = (u - at) / long return d * d < 1 and (1 - d * d) ^ 2 or 0 end
+    more("puls", k * (0.065 * knock(0.25, 0.22) + 0.040 * knock(0.55, 0.18))) more("roll", 1.2 * beat(5, t)) more("lean", 1.0 * beat(5, t, 1.2))
   elseif st.soft then
     more("puls", 0.07 * beat(3, t)) more("roll", 5 * beat(2, t)) more("lean", 4 * beat(3, t, 1.2))
   elseif st.spring then more("roll", 3 * beat(5, t)) more("lean", 2.2 * beat(4, t, 1))
@@ -1100,7 +1105,7 @@ end
 function wild.stance(rig, name)
   local o = wildStance(rig, name)
   -- ein Geschütz ohne eigenes Bruchstück lässt den Lauf hängen
-  if rig.at.gun and not rig.at.muzzle then o.gun = name == "stun" and -12 or name == "disarm" and -20 or name == "down" and -26 or nil end
+  if rig.at.gun and not rig.at.muzzle and rig.style.attack ~= "volley" then o.gun = name == "stun" and -12 or name == "disarm" and -20 or name == "down" and -26 or nil end
   o.mood = name
   return o
 end
@@ -1137,6 +1142,7 @@ function wild.attack(rig, home, ranged)
   elseif how == "tongue" then a, b, c = { lean = -5, squash = 0.94, long = 0.55 }, { lean = 8, squash = 1.04, long = 2.3, z = 0.04 }, { lean = 6, long = 1.7, z = 0.04 }
   elseif how == "roll" then a, b, c = { roller = -70, z = -0.10 }, { roller = 200, z = 0.20, squash = 1.03 }, { roller = 250, z = 0.17 }
   elseif how == "recoil" then a, b, c = { gun = -5 }, { gun = 13, back = 0.10 }, { gun = 8, back = 0.07 }
+  elseif how == "volley" then a, b, c = { back = 0.05 }, { back = -0.18 }, { back = -0.13 } -- Bolzen fahren gerade heraus
   elseif how == "dive" then a, b, c = { y = 0.24, lean = -24, head = 14, fly = 1, z = -0.10 }, { y = 0.10, lean = 30, head = -24, fly = 1, z = 0.30 }, { y = 0.12, lean = 16, fly = 1, z = 0.26 }
   elseif how == "glare" then a, b, c = { lean = -7, squash = 0.95, tent = -14, glow = -0.10 }, { lean = 11, squash = 1.04, tent = 24, glow = 0.16 }, { lean = 11, tent = 22, glow = 0.12 }
   elseif how == "pulse" then a, b, c = { squash = 0.95, y = 0 }, { squash = 1.05, y = 0.06, spin = 1 }, { squash = 1.02, y = 0.04, spin = 1 } end
@@ -1367,6 +1373,7 @@ function R.loop(rig)
   if not rig.round then
     rig.round = { R.LOOP, 48 }
     for _, p in ipairs(rig.parts) do if p.name:match("^c%d+w[RL]$") and rig.style.air then rig.round = { R.LOOP / 5, 66 } end end
+    if rig.style.beats then rig.round = { R.LOOP / 5, 24 } end
   end
   return rig.round[1], rig.round[2]
 end

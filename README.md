@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 3.2. Versions up to 3.0 have been in use in the real game, in multiplayer as well. The changes of 3.1 and 3.2, summons that act by themselves and most of the rules for Frosthaven have so far only been tried out in a simulation of the game. Reports about them are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 3.3. Versions up to 3.1 have been in use in the real game, in multiplayer as well, summons that act by themselves included. What is new since 3.2, above all the special actions of bosses, and most of the rules for Frosthaven have so far only been tried out in a simulation of the game. Reports about them are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -138,6 +138,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **3.3** (1 January 2027): The rules are the same as in 3.2, so there is no need to update. Nine figures of our own table have been revised. Like all figures, they are not part of this repository. Figures can move in two more ways: bolts shoot straight out of holes, and a body can beat like a heart.
 - **3.2** (1 January 2027): The cube carries out nearly everything that it used to announce only. Pushed and pulled figures move by themselves, and traps on their way take effect. Damage without an attack is entered after a question whether somebody loses a card instead. Heals that depend on the damage dealt, monsters that hurt themselves or strike once more when they die, and mind control are played. If an attack has such an effect, the cube waits until you have resolved the attack and goes on with the next click. New: the special actions of all bosses of Gloomhaven and nearly all of Frosthaven, see [Limits](#limits). Fixed: the last strike of a dying monster hits enemies only, a boss that covers three hexes is found on the map, and a long text on one card of Frosthaven no longer aborts the turn.
 - **3.1** (1 January 2027): Fixed: with "Replace cardboard standees only" switched off, the characters turned into stock figures of Tabletop Simulator. Now they get figures with moving limbs if the cube has some for them, and otherwise they keep the miniature of the mod. The switch is off at the start. When it is on, everything that already has a 3D miniature in the mod keeps it. A stock figure that somebody had chosen by hand with an older cube no longer counts where the cube has a figure with moving limbs. New: traps in Frosthaven can heal and give Regenerate. Many figures of our own table have a new form; like all figures, they are not part of this repository.
 - **3.0** (31 December 2026): Summons and companions of the characters can take their turns by themselves, with a switch of its own that is off at the start. Allies of a scenario do so as well if their card says nothing but move and attack. "Choose figures" and the exchange of figures now also reach the figures that a scenario brings along. Our own table has new ones for them; like all figures, they are not part of this repository.
