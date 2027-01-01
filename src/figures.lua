@@ -207,10 +207,14 @@ local function plateOf(own, name) return own and own.mesh and own.rig and own.pa
 local function bossRed(c) return c ~= nil and c.r > 0.3 and c.r < 0.62 and c.g < 0.15 and c.b < 0.15 end
 local function near3(c, d) return c ~= nil and math.abs(c.r - d[1]) + math.abs(c.g - d[2]) + math.abs(c.b - d[3]) < 0.03 end
 
+--- Eine Spielfigur des Tabletop Simulators? Mit älteren Würfeln konnte man sie für jede Art aussuchen. Wo es eine bewegliche Figur gibt, zählt das nicht mehr
+local function stock(model) return model ~= nil and model ~= "own" and model ~= "standee" and model ~= "live" end
+
 --- Eingestelltes Aussehen einer Art, auch wenn der Tausch gerade abgeschaltet ist; model = nil heißt: die Figur des Mods bleibt
 local function chosen(kind)
   local own, name = ownOf(kind)
   local look, idea, set = {}, own and own.mesh and PACKED or suggestion(kind), state.looks[kind] or {}
+  if own and own.mesh and stock(set.model) then set = {} end
   for k, v in pairs(idea or {}) do look[k] = v end
   for k, v in pairs(set) do look[k] = v end
   if look.model == "own" and not own then look.model = idea and idea.model end
@@ -272,6 +276,7 @@ local function wanted(o, kind, notes)
     look.hero, look.plate, look.common = nil, nil, true
     look.body = "own" .. own.id .. (plate and "+" .. plate.id or "")
   end
+  if look.anyway and stock(look.model) and piecesOf(o, notes) then look.anyway, look.model = nil, nil end
   -- Eine richtige Miniatur des Mods weicht nur einer Figur aus dem Paket (oder dem, was jemand ausdrücklich ausgesucht hat), nie von selbst einer
   -- Spielfigur des Tabletop Simulators: Die sieht schlechter aus. Und wer nur Pappaufsteller ersetzt haben will, behält sie ganz so, wie sie ist
   if not look.anyway and sculpted(o, notes) then
@@ -1411,6 +1416,7 @@ end
 local function current(kind, list)
   local look = chosen(kind)
   for _, f in ipairs(list or figuresOnTable()) do
+    if f.kind == kind and look.anyway and stock(look.model) and piecesOf(f.o, f.notes) then look.anyway = nil end
     if f.kind == kind and sculpted(f.o, f.notes) then
       look.mini = true
       if look.model and not look.anyway and (state.flat or look.model ~= "own") then look.model, look.body, look.kept = nil, nil, true end
@@ -1479,6 +1485,7 @@ end
 --- Knöpfe der Figurenauswahl
 function F.change(kind, what)
   local look, set = current(kind), state.looks[kind] or {}
+  if stock(set.model) and (look.pieces or (ownOf(kind) or {}).mesh) then set = {} end
   if not look.model and not (what == "attack" and look.live) and not what:find("^figure") and what ~= "own" and what ~= "reset" then return end
   state.looks[kind] = set
   local by = what:sub(-1) == "-" and -1 or 1
