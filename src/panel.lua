@@ -81,7 +81,7 @@ end
 
 local function drawMain()
   put("h_set", tx("h_set"))
-  for id, on in pairs({ auto = state.auto, helpers = state.helpers, effects = state.effects, random = state.random, figures = state.figures, paper = state.paper, motion = state.motion, calm = state.idle }) do
+  for id, on in pairs({ auto = state.auto, helpers = state.helpers, effects = state.effects, random = state.random, figures = state.figures, paper = state.flat, motion = state.motion, calm = state.idle }) do
     put(id .. "_t", tx(id == "motion" and on and not state.limbs and "s_motion_whole" or "s_" .. id))
     tick(id, on)
   end

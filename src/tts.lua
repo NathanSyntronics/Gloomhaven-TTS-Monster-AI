@@ -32,7 +32,7 @@ local END_OF_TURN = { "Stun", "Immobilize", "Disarm", "Muddle", "Strengthen", "I
 
 -- wird gespeichert: erledigte Gruppen, bekannte Figuren und Karten, Rundenmarken, Schalter
 local state = { done = {}, seen = {}, before = {}, cards = {}, old = {}, age = {}, marks = {}, auto = false, effects = true, random = false, lang = "en",
-  figures = true, paper = true, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, used = {}, using = {}, marked = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {}, face = {}, sides = {},
+  figures = true, flat = false, motion = true, limbs = true, idle = true, bar = true, down = {}, air2 = {}, looks = {}, own = {}, fit = {}, facts = {}, perched = {}, summons = {}, called = {}, dooms = {}, halves = {}, used = {}, using = {}, marked = {}, tend = { level = 0, fine = 0, fails = 0 }, icons = {}, boost = {}, face = {}, sides = {},
   helpers = false, young = {}, round = 0, tuned = {}, spared = {} }
 local F, P, B = {}, {}, {} -- 3D-Figuren (figures.lua), Bedienfeld (panel.lua) und Knopf in der Oberfläche des Mods (modbar.lua)
 -- Fallen (traps.lua), ausliegende Karten und Gegenstände der Spieler (laid.lua), Monster beschwören Monster (spawn.lua), Begleiter und Ziele (escort.lua),
@@ -3593,10 +3593,11 @@ function kiCalm()
   drawPanel()
 end
 
---- Schalter: nur Pappaufsteller ersetzen und die Miniaturen des Mods stehen lassen
+--- Schalter: nur Pappaufsteller ersetzen und die Miniaturen des Mods stehen lassen, so wie sie sind. Bis 3.0 hieß er im Spielstand "paper" und
+--- bedeutete ausgeschaltet, dass die Spielfiguren des Tabletop Simulators die Miniaturen ersetzen; das gibt es nicht mehr
 function kiPaper()
-  state.paper = not state.paper
-  say(tx(state.paper and "paper_now_on" or "paper_now_off"), GOLD)
+  state.flat = not state.flat
+  say(tx(state.flat and "paper_now_on" or "paper_now_off"), GOLD)
   drawPanel()
 end
 
@@ -3694,7 +3695,7 @@ end
 
 function onSave()
   local t = { v = VERSION }
-  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "paper", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "helpers", "young", "round", "tuned", "spared", "unused" }) do t[k] = state[k] end
+  for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "air", "effects", "random", "lang", "figures", "flat", "motion", "limbs", "idle", "bar", "tend", "down", "air2", "mirror", "demo", "looks", "fit", "facts", "perched", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "helpers", "young", "round", "tuned", "spared", "unused" }) do t[k] = state[k] end
   t.own, t.pack = F.keep()
   t.flow = state.auto
   t.ready = F.ready() or nil
@@ -3715,7 +3716,7 @@ local function restore(t)
   -- bis 2.1 gab es dafür zwei Schalter mit anderer Bedeutung, die zählen nicht mehr
   state.auto, state.effects, state.random = t.flow == true, t.effects ~= false, t.random == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
-  state.figures, state.paper, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.paper ~= false, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
+  state.figures, state.flat, state.motion, state.limbs, state.idle, state.bar = t.figures ~= false, t.flat == true, t.motion ~= false, t.limbs ~= false, t.idle ~= false, t.bar ~= false
   for _, k in ipairs({ "done", "seen", "before", "cards", "old", "age", "marks", "looks", "fit", "facts", "perched", "down", "mirror", "summons", "called", "dooms", "halves", "used", "using", "marked", "icons", "boost", "face", "sides", "young", "tuned", "spared" }) do if type(t[k]) == "table" then state[k] = t[k] end end
   state.helpers, state.round = t.helpers == true, tonumber(t.round) or 0
   for k in pairs(state.tend) do state.tend[k] = type(t.tend) == "table" and tonumber(t.tend[k]) or 0 end
@@ -3741,7 +3742,7 @@ end
 local function inherit(old)
   local ok, t = pcall(function() return JSON.decode(old.call("onSave")) end)
   if not ok or type(t) ~= "table" then return false end
-  for _, k in ipairs({ "effects", "random", "figures", "paper", "motion", "limbs", "idle", "bar", "helpers" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
+  for _, k in ipairs({ "effects", "random", "figures", "flat", "motion", "limbs", "idle", "bar", "helpers" }) do if type(t[k]) == "boolean" then state[k] = t[k] end end
   state.auto = t.flow == true
   if type(t.lang) == "string" and L[t.lang] then state.lang = t.lang end
   -- eigene Figuren, die nur der alte kennt, von Hand gebaute und überarbeitete
@@ -3807,12 +3808,12 @@ function onLoad(saved)
     -- Vorführung: der Würfel steht mit ein paar Figuren auf einem leeren Tisch
     local told, tries = false, 0
     timers[3] = Wait.time(function()
-      local n = try(F.show, 16)
-      if n and not told then
+      local cast = try(F.show, 16)
+      if cast and not told then
         tries = tries + 1
-        if n > 0 or tries > 8 then
+        if cast.n > 0 or tries > 8 then
           told = true
-          say(tx(n > 0 and "demo_on" or "demo_off", { n = n }), n > 0 and GREEN or RED)
+          say(tx(cast.n == 0 and "demo_off" or cast.groups > 1 and "demo_groups" or "demo_on", { n = cast.n }), cast.n > 0 and GREEN or RED)
         end
       end
     end, 1.5, -1)

@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 3.0. Versions up to 2.1 have been in use with Gloomhaven Enhanced, in multiplayer as well. What is new since 2.2 and everything for Frosthaven Enhanced has so far only been tried out in a simulation of the game. Reports about Frosthaven are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 3.1. Versions up to 3.0 have been in use in the real game, in multiplayer as well. The changes of 3.1, summons that act by themselves and most of the rules for Frosthaven have so far only been tried out in a simulation of the game. Reports about them are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -13,7 +13,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - With "Autoplay" on, it starts by itself as soon as a monster group is next in the initiative tracker of the mod, and goes on until the characters can react: it stops at every attack.
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
-- It springs the traps and hazardous terrain that a monster walks into: damage and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted deals the trap damage of the scenario level. See [Traps with an effect of their own](#traps-with-an-effect-of-their-own).
+- It springs the traps and hazardous terrain that a monster walks into: damage, healing and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted deals the trap damage of the scenario level. See [Traps with an effect of their own](#traps-with-an-effect-of-their-own).
 - It lets monsters summon other monsters and lets oozes split. It picks the hex by the rules and has the mod set up the figure, with the summon marker and the right hit points. For bosses it knows number and rank for 2, 3 and 4 characters. A summoned monster acts from the next round on.
 - It lays the traps that an ability card tells a monster to create: on the adjacent empty hex closest to an enemy, with the damage or the condition from the card. In Frosthaven it does the same with the obstacle and the water tile that some cards create, and it names the characters who suffer damage beside the new obstacle. Undo takes the pieces away again.
 - It puts shield and retaliate from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. Attack bonuses are not shown, the cube remembers them and adds them up. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
@@ -25,7 +25,7 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - Its green button is also at the bottom of the mod's own "Enemy Interface". So the cube can lie anywhere at the edge of the table.
 - It can take back every monster turn of the current round, including the order of the modifier decks.
 - It keeps the summon marker (S) of summoned monsters if your version of the mod is older than 1.3.11. Those versions lose it, and then the monster drops a coin. Monsters summoned by an ability card get the marker by themselves as soon as they stand next to the summoner.
-- It replaces cardboard standees with the animated figures that come with Tabletop Simulator, if you want that.
+- It replaces cardboard standees with the animated figures that come with Tabletop Simulator, if you want that. Miniatures that the mod already has in 3D stay as they are.
 
 ## What you still do yourselves
 
@@ -71,7 +71,7 @@ Only the host needs the file.
 | Other hex | Uses the next one of several equally good hexes |
 | New round | Marks all monster groups as open again |
 | Show grid | Shows what the cube recognises as the board |
-| Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own |
+| Choose figures | Changes model, colour, size and direction of single figures, or brings the original back. You can also use a model of your own. Where the cube has a figure with moving limbs, you choose between that one and the original |
 | Language | Switches between English and German |
 
 You can also click a group in the list at the bottom of the panel to let it take its turn now. The key "Monster AI: Continue" can be set under Game Keys and does the same as the green button. A right-click on the cube offers "Straighten the figures", in case something has been knocked over, "Refresh the figures", which builds all figures anew, and "Health bar is stuck", see [below](#if-the-bar-above-a-monster-takes-no-clicks). "Enemy Interface button" switches that button off and on. A right-click on a monster with a summon marker offers "S marker on/off" in the versions of the mod for which the cube keeps the marker.
@@ -103,7 +103,7 @@ If both halves of a card could stay on the table, the cube asks whether the effe
 
 ## Traps with an effect of their own
 
-The mods note an effect only on traps that they place themselves. For traps that you build, the cube adds entries to the context menu: right-click the trap and choose from the lines that begin with "Trap:". You can add and remove damage, enter the trap damage of the scenario level, switch conditions on and off, and clear everything. The menu stays open, and the chat tells what the trap does now. If something is noted on a trap, exactly that happens. If nothing is noted, it deals the trap damage of the scenario level.
+The mods note an effect only on traps that they place themselves. For traps that you build, the cube adds entries to the context menu: right-click the trap and choose from the lines that begin with "Trap:". You can add and remove damage, enter the trap damage of the scenario level, switch conditions on and off, and clear everything. In Frosthaven you can add and remove healing in the same way, and Regenerate is among the conditions. The menu stays open, and the chat tells what the trap does now. If something is noted on a trap, exactly that happens. If nothing is noted, it deals the trap damage of the scenario level.
 
 ## If the bar above a monster takes no clicks
 
@@ -111,7 +111,7 @@ In Tabletop Simulator 2.0 the bar above a figure (hit points, conditions) seems 
 
 Since version 2.5 every figure that the cube moves stands straight. Figures with moving limbs turn their body on the base instead, figures in one piece turn in quarter steps. If a figure with moving limbs has been turned to a slant, the cube straightens it after a moment, and the body keeps looking the same way.
 
-This still has to prove itself in the real game, so the older remedies are still there. If a bar is stuck, lift the monster, put it back on the same hex and enter the damage. The cube notices that and uses the next remedy from then on. "Health bar is stuck" in the context menu of the cube does the same at once. The remedies are:
+At our table the bars have worked reliably since then. In case one is stuck at yours, the older remedies are still there: lift the monster, put it back on the same hex and enter the damage. The cube notices that and uses the next remedy from then on. "Health bar is stuck" in the context menu of the cube does the same at once. The remedies are:
 
 1. The game sets every figure down once more after its turn.
 2. The monsters are carried to their hexes instead of walking.
@@ -128,12 +128,13 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 | AI sets conditions and healing | on | Off: the cube only announces them |
 | Chance decides between equal options | off | On: the cube draws lots instead of asking you |
 | Animated 3D figures | on | Off: the original figures come back |
-| Replace cardboard standees only | on | Characters keep the miniatures of the mod |
+| Replace cardboard standees only | off | On: whatever already has a 3D miniature in the mod keeps it, above all the characters. Off: figures with moving limbs replace these miniatures as well, if the cube has some for them |
 | Animations | on | Figures walk, strike, flinch and collapse. Off: they are only carried |
 | Idle movement | on | Figures with moving limbs breathe and look around while nothing happens. Off: they stand still until they act |
 
 ## Versions
 
+- **3.1** (1 January 2027): Fixed: with "Replace cardboard standees only" switched off, the characters turned into stock figures of Tabletop Simulator. Now they get figures with moving limbs if the cube has some for them, and otherwise they keep the miniature of the mod. The switch is off at the start. When it is on, everything that already has a 3D miniature in the mod keeps it. New: traps in Frosthaven can heal and give Regenerate. Many figures of our own table have a new form; like all figures, they are not part of this repository.
 - **3.0** (31 December 2026): Summons and companions of the characters can take their turns by themselves, with a switch of its own that is off at the start. Allies of a scenario do so as well if their card says nothing but move and attack. "Choose figures" and the exchange of figures now also reach the figures that a scenario brings along. Our own table has new ones for them; like all figures, they are not part of this repository.
 - **2.9** (31 December 2026): Monsters attack the allies that a scenario brings along, in both mods, and the objects that you have to protect in Frosthaven. The cube knows 20 more cards, 8 more items and 3 more summons that change a monster's turn, nearly all of them from Frosthaven. Bless and Curse for allied monsters go into the right deck. Fixed: in Frosthaven, monsters ignored allies whose figure is that of a monster.
 - **2.8** (31 December 2026): Figures can move in three more ways: wheels turn while something drives, propellers keep spinning, and legs stretch out in a jump. The rules and the controls are the same as in 2.7. Our own table now has a figure for every monster, hero and helper of both mods; like all figures, they are not part of this repository.

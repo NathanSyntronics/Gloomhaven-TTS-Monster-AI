@@ -5,6 +5,9 @@
 -- Manche Karten lassen ein Monster selbst eine Falle legen, in Frosthaven auch ein Hindernis oder Wasser.
 do -- eigener Block: Lua erlaubt nur 200 lokale Namen auf einmal
 
+-- In dieser Reihenfolge wirkt eine Falle: erst Schaden, dann Heilung, danach die Zustände. So nimmt eine Heilung nichts weg, was dieselbe Falle bringt
+local FIRST = { Damage = 1, Heal = 2 }
+
 --- Wirkung einer Falle, wie der Mod sie auf ihr vermerkt: Liste aus { name, n }, der Schaden zuerst. Leer: die Falle verrät nichts
 local function effectsOf(o)
   local list = {}
@@ -17,7 +20,8 @@ local function effectsOf(o)
     if n > 0 and type(name) == "string" and not name:find("^Tracker") then list[#list + 1] = { name = name, n = n } end
   end
   table.sort(list, function(a, b)
-    if (a.name == "Damage") ~= (b.name == "Damage") then return a.name == "Damage" end
+    local x, y = FIRST[a.name] or 9, FIRST[b.name] or 9
+    if x ~= y then return x < y end
     return a.name < b.name
   end)
   return list
@@ -122,8 +126,8 @@ function TRAP.spring(world, fig, list)
             if n and n > 0 then effects = { { name = "Damage", n = n } } end
           end
           for i, e in ipairs(effects) do
-            names[i] = e.name == "Damage" and tx("damage_n", { n = e.n }) or e.name .. (e.n > 1 and " x" .. e.n or "")
-            if e.name ~= "Damage" and not IS_CONDITION[e.name] then odd = true end
+            names[i] = e.name == "Damage" and tx("damage_n", { n = e.n }) or e.name == "Heal" and tx("heal_n", { n = e.n }) or e.name .. (e.n > 1 and " x" .. e.n or "")
+            if not FIRST[e.name] and not IS_CONDITION[e.name] then odd = true end
           end
           any = any or #effects > 0
           if #effects > 0 and state.effects and not odd then
@@ -134,6 +138,7 @@ function TRAP.spring(world, fig, list)
             for _, e in ipairs(effects) do
               if fig.dead then break end
               if e.name == "Damage" then hurt(fig, e.n, tx("trap_why"))
+              elseif e.name == "Heal" then say("   " .. tx("trap_heal", { name = fig.name, result = healFigure(fig, e.n) }), GREEN)
               else
                 local done = spread({ fig }, { e.name }, e.n)
                 if done ~= "" then say("   " .. e.name .. done, GREY) end
@@ -162,13 +167,15 @@ end
 -- ---------------------------------------------------------------- Wirkung einer gebauten Falle
 
 -- Eine Wirkung vermerkt der Mod nur auf Fallen, die er beim Szenarioaufbau legt. Für Fallen aus dem Vorrat bietet der Würfel sie im Kontextmenü der
--- Falle an. Er trägt sie dort ein, wo sie auch bei den anderen steht, deshalb zeigt die Falle danach dieselben Bilder.
-local CHOICES, LATER = { "Poison", "Wound", "Immobilize", "Disarm", "Stun", "Muddle" }, { "Brittle", "Bane", "Impair" }
+-- Falle an. Er trägt sie dort ein, wo sie auch bei den anderen steht, deshalb zeigt die Falle danach dieselben Bilder. Fallen, die heilen, gibt es nur
+-- in Frosthaven.
+local CHOICES, LATER = { "Poison", "Wound", "Immobilize", "Disarm", "Stun", "Muddle" }, { "Brittle", "Bane", "Impair", "Regenerate" }
 local menus, edits = {}, {} -- Kennung -> Teil, das schon angesehen ist (Fallen haben seitdem das Menü); Kennung -> { o, want, at }: noch nicht eingetragen
 
 local function listOf(want)
   local names = {}
   if (want.Damage or 0) > 0 then names[1] = tx("damage_n", { n = want.Damage }) end
+  if (want.Heal or 0) > 0 then names[#names + 1] = tx("heal_n", { n = want.Heal }) end
   for _, list in ipairs({ CHOICES, LATER }) do for _, c in ipairs(list) do if want[c] then names[#names + 1] = c end end end
   return table.concat(names, ", ")
 end
@@ -208,6 +215,9 @@ local function choose(o, what)
   if what == "+" or what == "-" then
     local n = (want.Damage or 0) + (what == "+" and 1 or -1)
     want.Damage = n > 0 and math.min(n, 20) or nil
+  elseif what == "Heal+" or what == "Heal-" then
+    local n = (want.Heal or 0) + (what == "Heal+" and 1 or -1)
+    want.Heal = n > 0 and math.min(n, 20) or nil
   elseif what == "=" then want.Damage = tonumber(FH.damage("trap")) or want.Damage
   elseif what == "" then for name in pairs(want) do want[name] = nil end
   else want[what] = not want[what] and 1 or nil end
@@ -235,6 +245,10 @@ function TRAP.menus()
           item(tx("trap_more"), "+")
           item(tx("trap_less"), "-")
           item(tx("trap_same"), "=")
+          if FH.on() then
+            item(tx("trap_cure"), "Heal+")
+            item(tx("trap_ail"), "Heal-")
+          end
           for _, c in ipairs(CHOICES) do item(tx("trap_with", { what = c }), c) end
           if FH.on() then for _, c in ipairs(LATER) do item(tx("trap_with", { what = c }), c) end end
           item(tx("trap_reset"), "")

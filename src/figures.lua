@@ -69,8 +69,8 @@ local PIECES = "mod:"
 -- (weiß = normal, gelb = Elite, Beschwörungen in der Farbe ihrer Klasse). "+" und eine Art = was bei ihr fest auf dem Boden steht, zum Beispiel ein Nest
 local PLATES, GROUND = "+disc", "+"
 -- Helden aus dem Paket (die sechs Startklassen und die von Frosthaven) stehen auf einem Plättchen mit einem Band in der Farbe ihrer Klasse.
--- Der Mod liefert ihre Miniaturen als geschlossene Dateien, die lassen sich nicht zerlegen; deshalb nehmen eigene Figuren ihren Platz ein, und
--- zwar auch dann, wenn sonst nur Pappaufsteller ersetzt werden. Wer lieber die Miniatur des Mods sieht, stellt sie bei den Figuren wieder ein
+-- Der Mod liefert ihre Miniaturen als geschlossene Dateien, die lassen sich nicht zerlegen; deshalb nehmen eigene Figuren ihren Platz ein. Wer
+-- lieber die Miniaturen des Mods sieht, ersetzt nur die Pappaufsteller oder stellt einzelne bei den Figuren wieder ein
 local HERO = "+plate:"
 -- Das Rot des Mods für Bosse ist so dunkel, dass es auf dem Tisch fast schwarz wirkt
 local BOSS, MOD_BOSS = { 0.88, 0.05, 0.04 }, { 0.525, 0.118, 0.122 }
@@ -216,6 +216,7 @@ local function chosen(kind)
   if look.model == "own" and not own then look.model = idea and idea.model end
   -- "standee" = das Original, "live" = die Miniatur des Mods in Einzelteilen, wo der Würfel sie kennt. Vor 1.1 gab es die noch nicht: Dass
   -- jemand eine Miniatur ausdrücklich still haben will, steht deshalb eigens dabei (still)
+  look.lively = set.model == "live" or nil
   if look.model == "standee" or look.model == "live" then look.model = nil end
   look.color, look.size, look.turn, look.sized = look.color or "plain", look.size or 100, look.turn or 0, set.size ~= nil
   -- vertauscht das Spiel beim Einlesen vorn und hinten, stehen alle Figuren des Pakets verkehrt herum
@@ -223,8 +224,8 @@ local function chosen(kind)
   -- eine neu übernommene eigene Figur ist ein anderer Körper als die vorige
   -- das gehört auch zum Körper: Figuren, die noch auf ihrem alten dunklen Plättchen stehen, tauschen sich dadurch von selbst aus
   local plate = look.model == "own" and plateOf(own, name)
-  -- ein Held aus dem Paket ersetzt auch eine Miniatur, die sich nicht bewegen lässt; sein Plättchen trägt die Farbe der Klasse schon
-  if plate and plate == state.own[HERO .. name] then look.anyway, look.hero, look.plate = true, true, plate end
+  -- das Plättchen eines Helden aus dem Paket trägt die Farbe der Klasse schon
+  if plate and plate == state.own[HERO .. name] then look.hero, look.plate = true, plate end
   look.body = look.model == "own" and "own" .. own.id .. (plate and "+" .. plate.id or "") or look.model
   return look
 end
@@ -268,10 +269,16 @@ local function wanted(o, kind, notes)
   -- nur Helden stehen auf dem Plättchen ihrer Klasse. Ein Monster gleichen Namens zeigt auf dem gemeinsamen Plättchen die Farbe seines Rangs
   if look.hero and not hasTag(o, "Character") then
     local own, plate = ownOf(kind), state.own[PLATES]
-    look.anyway, look.hero, look.plate, look.common = (state.looks[kind] or {}).anyway, nil, nil, true
+    look.hero, look.plate, look.common = nil, nil, true
     look.body = "own" .. own.id .. (plate and "+" .. plate.id or "")
   end
-  if look.model and not (state.paper and not look.anyway and sculpted(o, notes)) then return look end
+  -- Eine richtige Miniatur des Mods weicht nur einer Figur aus dem Paket (oder dem, was jemand ausdrücklich ausgesucht hat), nie von selbst einer
+  -- Spielfigur des Tabletop Simulators: Die sieht schlechter aus. Und wer nur Pappaufsteller ersetzt haben will, behält sie ganz so, wie sie ist
+  if not look.anyway and sculpted(o, notes) then
+    if state.flat and not look.lively then return nil end
+    if look.model ~= "own" then look.model = nil end
+  end
+  if look.model then return look end
   -- Die Miniatur des Mods bleibt. Kennt der Würfel sie in Einzelteilen, nimmt ein Zwilling ihren Platz ein, der genauso aussieht, sich aber
   -- bewegen kann und auf einem schöneren Plättchen steht. In ihren Dateien schauen diese Miniaturen nach -z
   local own, scale, plate = piecesOf(o, notes)
@@ -1107,8 +1114,9 @@ function F.join(list)
   end
 end
 
---- Vorführung auf einem leeren Tisch: die Vorlagen, die dem Würfel am nächsten stehen, zeigen alle Bewegungen, immer wieder
-local showing = false
+--- Vorführung auf einem leeren Tisch: Die Vorlagen zeigen alle Bewegungen, immer wieder. Stehen mehr da, als sich auf einmal bewegen sollen, kommen sie
+--- gruppenweise an die Reihe, die nächsten am Würfel zuerst. Rückgabe: { n = Figuren auf dem Tisch, groups = Gruppen }, n = 0: keine lässt sich bewegen
+local showing, turns = false, 0
 function F.show(most)
   if showing or not state.motion then return end
   showing = true
@@ -1117,19 +1125,22 @@ function F.show(most)
     for _, t in ipairs(templates(tag)) do
       if t.rig then
         local p = t.o.getPosition()
-        near[#near + 1] = { t = t, d = (p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 }
+        near[#near + 1] = { t = t, d = math.floor((p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 + 0.5), id = t.o.getGUID() }
       end
     end
   end
-  table.sort(near, function(a, b) return a.d < b.d end)
-  local cast, long = {}, 0
-  for i = 1, math.min(most or 12, #near) do
+  table.sort(near, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.id < b.id end)
+  local cast, long, size = {}, 0, most or 12
+  local groups = math.max(1, math.ceil(#near / size))
+  local first = (turns % groups) * size
+  for i = first + 1, math.min(first + size, #near) do
     local f = Limbs.attach(near[i].t.o, near[i].t.rig)
     if f then cast[#cast + 1] = f end
   end
   for i, f in ipairs(cast) do Wait.time(function() if Limbs.of(f.o) == f then long = math.max(long, Limbs.show(f, 7)) end end, 0.3 * i) end
   Wait.time(function() showing = false end, #cast > 0 and 34 or 1.5)
-  return #cast, #near
+  if #cast > 0 or turns > 0 then turns = turns + 1 end
+  return { n = #cast > 0 and #near or 0, groups = groups }
 end
 function F.movable() return Limbs.count(), Limbs.stiff() end
 function F.again() Limbs.again() end
@@ -1400,9 +1411,9 @@ end
 local function current(kind, list)
   local look = chosen(kind)
   for _, f in ipairs(list or figuresOnTable()) do
-    if f.kind == kind and state.paper and not look.anyway and sculpted(f.o, f.notes) then
+    if f.kind == kind and sculpted(f.o, f.notes) then
       look.mini = true
-      if look.model then look.model, look.body, look.kept = nil, nil, true end
+      if look.model and not look.anyway and (state.flat or look.model ~= "own") then look.model, look.body, look.kept = nil, nil, true end
     end
     if f.kind == kind and piecesOf(f.o, f.notes) then look.pieces, look.live = true, f.look ~= nil and f.look.twin ~= nil end
   end
@@ -1482,13 +1493,22 @@ function F.change(kind, what)
   elseif what:find("^figure") then
     local list, idea = { "standee" }, suggestion(kind)
     if look.pieces then list = { "live", "standee" } end
-    if ownOf(kind) then list[#list + 1] = "own" end
-    if idea then list[#list + 1] = idea.model end
-    for _, m in ipairs(MODELS) do if not idea or m ~= idea.model then list[#list + 1] = m end end
+    local own = ownOf(kind)
+    local packed = own ~= nil and own.mesh ~= nil
+    if own then list[#list + 1] = "own" end
+    -- Wo der Würfel eine bewegliche Figur kennt, hat man die Wahl zwischen ihr und dem Original. Die Spielfiguren des Tabletop Simulators gibt es nur
+    -- noch für Arten, zu denen er keine hat
+    if not packed and not look.pieces then
+      if idea then list[#list + 1] = idea.model end
+      for _, m in ipairs(MODELS) do if not idea or m ~= idea.model then list[#list + 1] = m end end
+    end
     set.model, set.hide = step(list, look.live and "live" or look.model or "standee", by), nil
     -- wer für eine Miniatur des Mods selbst eine Figur aussucht, bekommt sie auch
     set.anyway = (look.mini or look.hero or set.anyway) and set.model ~= "standee" and set.model ~= "live" or nil
     set.still = set.model == "standee" or nil
+    -- wer zu dem zurückkehrt, was ohnehin gilt, hat nichts Besonderes eingestellt: Dann folgt die Figur wieder dem Schalter
+    local usual = state.flat and look.mini and "standee" or packed and "own" or look.pieces and "live" or nil
+    if set.model == usual then set.model, set.anyway, set.still = nil, nil, nil end
     -- die vorgeschlagene Färbung gehört nur zur vorgeschlagenen Figur
     if idea and set.model == idea.model then set.color = idea.color
     elseif idea and look.model == idea.model and look.color == idea.color then set.color = "plain" end
