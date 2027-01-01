@@ -419,16 +419,17 @@ end
 local patternCache = {}
 
 --- "ett_st" -> relative Felder in allen Drehungen und Spiegelungen.
---- Jede zweite Reihe ist um ein halbes Feld nach rechts versetzt. s = Angreifer, t = Ziel.
+--- Jede zweite Reihe ist um ein halbes Feld nach rechts versetzt. s = Angreifer, t = Ziel, x = auch hier steht der Angreifer, er nimmt mehrere Felder ein.
 function E.pattern(text)
   if patternCache[text] then return patternCache[text] end
-  local cells, y, self = {}, 0, nil
+  local cells, y, self, also = {}, 0, nil, {}
   for row in (text .. "_"):gmatch("([^_]*)_") do
     for x = 0, #row - 1 do
       local c = row:sub(x + 1, x + 1)
       local q, r = x - (y - y % 2) / 2, y
       if c == "s" then self = { q, r }
-      elseif c == "t" then cells[#cells + 1] = { q, r } end
+      elseif c == "t" then cells[#cells + 1] = { q, r }
+      elseif c == "x" then also[#also + 1] = { q, r } end
     end
     y = y + 1
   end
@@ -436,11 +437,16 @@ function E.pattern(text)
   for mirror = 0, 1 do
     for turn = 0, 5 do
       local v, id = {}, {}
-      for i, c in ipairs(cells) do
+      local function turned(c)
         local q, r = c[1] - (self and self[1] or cells[1][1]), c[2] - (self and self[2] or cells[1][2])
         if mirror == 1 then q, r = r, q end
         for _ = 1, turn do q, r = -r, q + r end
-        v[i] = { q, r }
+        return { q, r }
+      end
+      for i, c in ipairs(cells) do v[i] = turned(c) end
+      if #also > 0 then
+        v.also = {}
+        for i, c in ipairs(also) do v.also[i] = turned(c) end
       end
       -- bei freien Mustern zählt nur die Form, nicht welches Feld den Ursprung bildet
       local oq, or_ = 0, 0
@@ -504,6 +510,12 @@ function E.option(ctx, k, focus, quick)
     local best, equal, seen = nil, nil, nil
     for _, v in ipairs(pat.variants) do
       local anchors = pat.melee and 1 or #v
+      for _, c in ipairs(v.also or {}) do
+        -- die übrigen Felder des Angreifers müssen dort liegen, wo er wirklich steht
+        local there = false
+        for _, seat in ipairs(att.seats or {}) do if seat == key(kq + c[1], kr + c[2]) then there = true end end
+        if not there then anchors = 0 end
+      end
       for a = 1, anchors do
         local oq, or_ = kq, kr
         if not pat.melee then
@@ -769,19 +781,23 @@ function E.quiet(ctx, k)
 end
 
 --- Stoßen (pull = false) oder Ziehen einer Figur um n Felder: jeder Schritt führt genau ein Feld weiter weg bzw. näher heran.
---- Rückgabe: Liste der möglichen Endfelder { k, path } mit der größten erreichbaren Schrittzahl
+--- Rückgabe: Liste der möglichen Endfelder { k, path } mit der größten erreichbaren Schrittzahl, sie steht in steps. Führen mehrere Wege auf dasselbe
+--- Feld, gilt der mit den wenigsten Fallen
 function E.forced(board, source, fig, n, pull)
   local dist, best, ends, known = E.rangeFrom(board, source), 0, {}, {}
   local slides = not (fig.stats and fig.stats.fly)
   local function walk(k, path, steps)
     if steps > 0 and steps >= best and (not board.occ[k] or board.occ[k] == fig) and not board.hex[k].obst then
       if steps > best then best, ends, known = steps, {}, {} end
-      if not known[k] then
-        known[k] = true
-        local copy = {}
-        for i, p in ipairs(path) do copy[i] = p end
-        ends[#ends + 1] = { k = k, path = copy }
+      local copy, pain = {}, 0
+      for i, p in ipairs(path) do
+        copy[i] = p
+        if slides and (board.hex[p].trap or board.hex[p].hazard) then pain = pain + 1 end
       end
+      if not known[k] then
+        known[k] = { k = k, path = copy, pain = pain }
+        ends[#ends + 1] = known[k]
+      elseif pain < known[k].pain then known[k].path, known[k].pain = copy, pain end
     end
     if steps == n or not dist[k] then return end
     for d = 1, 6 do
@@ -805,6 +821,7 @@ function E.forced(board, source, fig, n, pull)
     end
   end
   walk(fig.k, {}, 0)
+  ends.steps = best
   return ends
 end
 

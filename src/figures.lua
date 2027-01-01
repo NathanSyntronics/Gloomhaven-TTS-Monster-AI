@@ -755,7 +755,7 @@ local function relink(guid, new)
   if now == guid then return end
   for _, m in ipairs(history) do for _, e in ipairs(m.run and m.run.queue or {}) do if e.guid == guid then e.guid = now end end end
   for _, e in ipairs(run and run.queue or {}) do if e.guid == guid then e.guid = now end end
-  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, state.face, state.young, state.spared }) do t[now], t[guid] = t[guid], nil end
+  for _, t in ipairs({ state.seen, state.age, state.marks, state.icons, state.boost, state.perched, state.summons, state.face, state.young, state.spared, state.veil, state.steps }) do t[now], t[guid] = t[guid], nil end
   for _, c in ipairs(state.called) do c.old[now] = c.old[guid] end
 end
 
@@ -1319,7 +1319,6 @@ end
 --- Trefferpunkte beobachten: Spieler schlagen zu, Getroffene zucken zurück, und wer keine Punkte mehr hat, fällt um
 local hurtAt, swungAt = {}, {} -- je GUID: wann zuletzt getroffen, wann zuletzt jemand nach ihr geschlagen hat
 function F.watch()
-  if not state.figures and not state.motion then return end
   local now, victim, changes, list = {}, nil, {}, {}
   for _, tag in ipairs({ "Enemy", "Character", "Summon", "Guest" }) do
     for _, o in ipairs(tag == "Guest" and guestsHere() or getObjectsWithTag(tag)) do
@@ -1337,6 +1336,8 @@ function F.watch()
     end
   end
   points = now
+  for _, c in ipairs(changes) do if c.enemy and c.less and c.dead and c.o ~= nil then try(ACT.fallen, c.o) end end
+  if not state.figures and not state.motion then return end
   local striker = victim and auto.who and not busy and auto.who or nil
   if striker and Time.time - (swungAt[victim.getGUID()] or -9) < 1.6 then striker = nil end -- mehrere Klicks sind ein Schlag
   if striker and CREW.struck(victim.getGUID()) then striker = nil end -- den Schlag hat schon eine Beschwörung vorgeführt

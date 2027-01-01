@@ -40,8 +40,8 @@ D.decks = {
     C(3, false, X("Schild 1"), X("Vergeltung 2"), H(2,{self=true})),
   },
   ["Cultist"] = {
-    C(10, false, M(-1), A(-1), X("Beim Tod: Angriff +2 auf alle angrenzenden Figuren")),
-    C(10, false, M(-1), A(-1), X("Beim Tod: Angriff +2 auf alle angrenzenden Figuren")),
+    C(10, false, M(-1), A(-1), X("Beim Tod: Angriff +2 auf alle angrenzenden Gegner")),
+    C(10, false, M(-1), A(-1), X("Beim Tod: Angriff +2 auf alle angrenzenden Gegner")),
     C(27, false, M(0), A(0)),
     C(27, false, M(0), A(0)),
     C(39, false, M(-1), A(0), H(1,{self=true})),

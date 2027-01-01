@@ -101,6 +101,23 @@ local function place(world, fig, k, kind, rank)
   return new
 end
 
+--- Ein Monster auf genau dieses Feld stellen. Rückgabe: true, wenn es dort steht; sonst müssen es die Spieler tun
+function SPAWN.at(world, fig, k, kind, rank)
+  local new = place(world, fig, k, kind, rank)
+  if not new then
+    world.board.hex[k].token = true
+    actionLines[#actionLines + 1] = hexOutline(world.lat, k, GREEN, 0.75, 0.1, solids())
+    showLines()
+    say(tx("spawn_hand", { kind = kind, rank = rank == "elite" and tx("elite") or "" }), GOLD)
+    return false
+  end
+  local figure = readFigure(new, sheetInfo())
+  figure.k = k
+  E.addFigure(world.board, figure)
+  say(tx("spawned", { name = fig.name, new = new.getName(), rank = rank == "elite" and tx("elite") or "", tie = "" }), GREEN)
+  return true
+end
+
 --- Eine Karte beschwört. Rückgabe: true = der Würfel hat es erledigt (oder es geht nach den Regeln nicht), "hand" = die Felder stehen fest, aufstellen
 --- müssen es die Spieler, false = der Würfel kann damit nichts anfangen
 function SPAWN.call(world, fig, text, victim)

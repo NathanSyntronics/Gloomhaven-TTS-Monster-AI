@@ -40,13 +40,8 @@ local function saw(world, fig)
   return done == ""
 end
 
---- Schaden für alle daneben. Helden dürfen ihn mit einer Karte abwenden, den tragen die Spieler selbst ein
-local function burn(world, fig)
-  local heroes = {}
-  for _, f in ipairs(around(world, fig)) do if hasTag(f.obj, "Character") then heroes[#heroes + 1] = f else hurt(f, 2, fig.name) end end
-  if #heroes > 0 then broadcastToAll(tx("crew_pain", { name = fig.name, n = 2, list = listNames(heroes) }), GOLD) end
-  return #heroes > 0
-end
+--- Schaden für alle daneben
+local function burn(world, fig) return ACT.harm(around(world, fig), 2, fig.name) end
 
 --- Die Verbündeten daneben dürfen sich bewegen
 local function lead(world, fig)
@@ -230,8 +225,14 @@ local function guests()
     local name, text, ini = nameOf(o), nil, nil
     if not isContainer(o) and not hasTag(o, "Enemy") and not hasTag(o, "Character") and not hasTag(o, "Summon") and o.getPosition().y > MIN_Y and (not FH.on() or (FH.piece(o) or {}).type == "figure") then
       if FH.on() then
-        local _, card = FH.deckOf(name)
+        local deck, card = FH.deckOf(name)
         text, ini = card and card.ability, card and tonumber(card.initiative)
+        if deck == "Boss" and not card and D.fh.boss[name] then
+          -- handelt nach der offenen Bosskarte
+          local open = cardFor(name, openCards(), {}, nil)
+          local n = open and open.text:match("[Ss]pecial%s*(%d)")
+          if n then text, ini = name .. " special " .. n, open.ini end
+        end
       else
         ini, text = o.getDescription():match("^%s*(%d+)%s*:%s*(.*)$")
         ini = tonumber(ini)
@@ -244,7 +245,10 @@ local function guests()
         level = level or 0
       end
       local id = text .. "/" .. level .. "/" .. players
-      if plans[id] == nil then plans[id] = planOf(text, { L = level, C = players }) or false end
+      if plans[id] == nil then
+        local n = tonumber(text:match(" special (%d)$"))
+        plans[id] = (n and ACT.special(name, n) or planOf(text, { L = level, C = players })) or false
+      end
       local hp = readHp(o)
       if plans[id] and ALLY.side(o) == "P" and hp and hp > 0 then list[#list + 1] = { o = o, name = name, row = not FH.on() and o.memo or name, ini = ini, plan = plans[id] } end
     end

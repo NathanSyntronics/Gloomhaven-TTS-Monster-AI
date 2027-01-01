@@ -387,7 +387,8 @@ local function inTheWay(o, a, b)
 end
 
 --- Eine Figur läuft (nur in der Coroutine). stops = Plätze { x, y, z, over = hier steht jemand oder etwas, darüber hinweg },
---- style = "walk", "jump" oder "fly". Rückgabe: false, wenn unterwegs ein Spieler zugegriffen hat
+--- style = "walk", "jump", "fly" oder "shove": gestoßen oder gezogen rutscht sie über den Boden und dreht sich dabei nicht um.
+--- Rückgabe: false, wenn unterwegs ein Spieler zugegriffen hat
 function F.walk(o, stops, style)
   local p, r, guid = o.getPosition(), o.getRotation(), o.getGUID()
   finish(guid)
@@ -406,9 +407,9 @@ function F.walk(o, stops, style)
   local spots = { p }
   for _, s in ipairs(stops) do spots[#spots + 1] = s end
   local pins = pin(o, spots, 1.7)
-  local free, way, begun = true, 0, Time.time
+  local free, way, begun, shoved = true, 0, Time.time, style == "shove"
   walking[guid] = true
-  builtIn(o, "walk")
+  if not shoved then builtIn(o, "walk") end
   for n, leg in ipairs(legs) do
     local a, b = leg.a, leg.b
     local dx, dz = b.x - a.x, b.z - a.z
@@ -416,7 +417,7 @@ function F.walk(o, stops, style)
     if far < 0.05 then far = 0.05 end
     local ux, uz = dx / far, dz / far
     local top = inTheWay(o, a, b)
-    local leap = style ~= "walk" or leg.over or top ~= nil
+    local leap = not shoved and style ~= "walk" or leg.over or top ~= nil
     -- gleicher Rhythmus für alle, weite Sprünge dauern etwas länger
     local high = limb and 0.05 or 0.24
     if leap then
@@ -425,11 +426,12 @@ function F.walk(o, stops, style)
       if leg.over then high = math.max(high, 2.2) end
       high = math.min(high, 6)
     end
-    local time = leap and ROUTE.leap + 0.1 * far + 0.05 * high or limb and ROUTE.stride * math.max(0.6, far / HEX_W) or ROUTE.walk
-    local yaw, aim, veer = is3D and angleTo(a, b.x, b.z) + turn or base.yaw, body and body.aim, 0
-    if body then yaw, veer = base.yaw, (yaw - base.yaw - aim + 540) % 360 - 180 end
+    local time = leap and ROUTE.leap + 0.1 * far + 0.05 * high or shoved and 0.14 + 0.1 * far or limb and ROUTE.stride * math.max(0.6, far / HEX_W) or ROUTE.walk
+    local yaw, aim, veer = is3D and not shoved and angleTo(a, b.x, b.z) + turn or base.yaw, body and body.aim, 0
+    if body and not shoved then yaw, veer = base.yaw, (yaw - base.yaw - aim + 540) % 360 - 180 end
+    if shoved and limb and not limb.down then Limbs.hit(limb, ux, uz, time + 0.25) end
     local spin = (yaw - base.yaw + 540) % 360 - 180
-    if is3D and not body then frameTo(o, yaw) end
+    if is3D and not body and not shoved then frameTo(o, yaw) end
     local since = Time.time
     while free do
       if o == nil then free = false break end
@@ -442,6 +444,10 @@ function F.walk(o, stops, style)
         hop = high * smooth(part(u, 0, 0.34)) * (1 - smooth(part(u, 0.68, 1)))
         tip = (style == "fly" and 14 or 18) * math.sin(math.pi * 2 * part(u, 0.08, 0.94)) * (u < 0.5 and 1 or 0.6)
         if style == "fly" then sway = 5 * math.sin(math.pi * 3 * u) * math.sin(math.pi * u) end
+      elseif shoved then
+        -- ein Ruck am Anfang, dann läuft es aus; wer keine Glieder hat, kippt dabei mit dem Oberkörper nach hinten
+        go = 1 - (1 - u) ^ 2
+        tip = limb and 0 or -11 * math.sin(math.pi * u)
       elseif limb then
         -- das Plättchen gleitet, die Beine laufen; nur beim ersten und letzten Schritt wird beschleunigt und gebremst
         go = #legs == 1 and smooth(u) or n == 1 and u * u * (2 - u) or n == #legs and 1 - (1 - u) ^ 2 * (1 + u) or u
@@ -455,7 +461,7 @@ function F.walk(o, stops, style)
       pose(o, base, { x = a.x + dx * go - base.x, z = a.z + dz * go - base.z, y = a.y + (b.y - a.y) * go + hop - base.y, yaw = spin * smooth(part(u, 0, 0.4)),
         lx = ux * tip + uz * sway, lz = uz * tip - ux * sway })
       if body and veer ~= 0 then Limbs.aim(body, aim + veer * smooth(part(u, 0, 0.4))) end
-      if limb then Limbs.stride(limb, way + go * far / HEX_W, math.min(1, (Time.time - begun) / 0.15)) end
+      if limb and not shoved then Limbs.stride(limb, way + go * far / HEX_W, math.min(1, (Time.time - begun) / 0.15)) end
       if u >= 1 then break end
       pause()
     end
@@ -463,12 +469,12 @@ function F.walk(o, stops, style)
     base.yaw = yaw
     way = way + far / HEX_W
   end
-  if limb then Limbs.halt(limb) end
+  if limb and not shoved then Limbs.halt(limb) end
   unpin(pins)
   walking[guid] = nil
   if o ~= nil and free then
     still(o)
-    if is3D and not body then F.square(o) end
+    if is3D and not body and not shoved then F.square(o) end
     shifted(o)
   end
   return free

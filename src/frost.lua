@@ -90,6 +90,12 @@ function FH.piece(o)
   return s and (s.type == "figure" or s.type == "objective") and s or nil
 end
 
+--- Buchstaben, mit denen das Szenario dieses Teil bezeichnet
+function FH.letters(o)
+  local s = FH.on() and hasTag(o, "Terrain") and stateOf(o) or nil
+  return s and type(s.aid) == "table" and s.aid or {}
+end
+
 --- Derselbe Zustand in der Form, die auch Monster haben
 function FH.likeMonster(s)
   local t, hp = { conditions = {} }, type(s.health) == "table" and s.health or {}

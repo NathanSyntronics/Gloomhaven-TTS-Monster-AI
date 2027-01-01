@@ -122,7 +122,7 @@ def text(a):
         return ' + '.join(parts)+(f' ({w})' if w else '')
     if t in('custom','hint'):
         if v=='%game.custom.ondeath%':
-            s=sub[0]; return f"Beim Tod: Angriff +{s['value']} auf alle angrenzenden Figuren"
+            s=sub[0]; return f"Beim Tod: Angriff +{s['value']} auf alle angrenzenden Gegner"
         s=custom(v); return s+extra
     if t=='element':
         if a.get('valueType')=='minus':

@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import panel_xml
 
-VERSION = '3.1'
+VERSION = '3.2'
 
 HEAD = '''-- ============================================================================
 -- MONSTER AI for "Gloomhaven Enhanced" and "Frosthaven Enhanced" on Tabletop Simulator (version ''' + VERSION + ''')
@@ -36,7 +36,7 @@ HEAD = '''-- ===================================================================
 
 '''
 
-# what the card data in data_decks.lua and data_frost.lua is written in
+# what the card data in data_decks.lua, data_frost.lua and data_boss.lua is written in
 CARDS = '''  -- Bausteine der Kartendaten: C = Karte, M = Bewegung, A = Angriff, H = Heilung, X = Text, SP = Boss-Spezialaktion,
   -- F = eigene Fokusregel, T = Teleport neben den Fokus
   local function C(ini, shuffle, ...) return { ini = ini, shuffle = shuffle, actions = { ... } } end
@@ -47,6 +47,12 @@ CARDS = '''  -- Bausteine der Kartendaten: C = Karte, M = Bewegung, A = Angriff,
   local function SP(n) return { t = "special", v = n, o = {} } end
   local function F(rule, o) return { t = "focus", v = rule, o = o or {} } end
   local function T() return { t = "teleport", v = 0, o = {} } end
+  -- S = Aktion eines Bosses aus special.lua, N = dieselbe Aktion mit einem Wert, der von Stufe und Heldenzahl abhängt (im Text steht dafür #)
+  local function S(name, o) return { t = "boss", v = name, o = o or {} } end
+  local function N(a, fn)
+    a.n = fn
+    return a
+  end
   -- Frosthaven: K = Karte mit den Prüfsummen ihrer Texte im Mod, G = ein anderes Monster handelt mit
   local function K(ini, shuffle, sums, ...) return { ini = ini, shuffle = shuffle, sums = sums, actions = { ... } } end
   local function G(kind, o, ...) return { t = "grant", v = kind, o = o, list = { ... } } end
@@ -62,13 +68,13 @@ def read(name):
 def script():
     """All modules in one file. The larger ones get a function of their own: Lua allows only 200 local names per function."""
     table = read('tts.lua')
-    for name in ('frost.lua', 'escort.lua', 'panel.lua', 'modbar.lua', 'summons.lua', 'laid.lua', 'traps.lua', 'spawn.lua', 'crew.lua', 'figures.lua', 'limbs.lua', 'motion.lua', 'cure.lua'):
+    for name in ('frost.lua', 'escort.lua', 'panel.lua', 'modbar.lua', 'summons.lua', 'laid.lua', 'traps.lua', 'spawn.lua', 'special.lua', 'crew.lua', 'figures.lua', 'limbs.lua', 'motion.lua', 'cure.lua'):
         mark = '--@include ' + name
         assert table.count(mark) == 1, mark
         table = table.replace(mark, 'do local module = function()\n' + read(name) + 'end module() end')
     assert table.count('--@include rig.lua') == 1
     table = table.replace('--@include rig.lua', read('rig.lua').rstrip())
-    text = HEAD + 'local D = {}\ndo\n' + CARDS + read('data_shapes.lua') + '\n' + read('data_decks.lua') + '\n' + read('data_frost.lua') + 'end\n\n'
+    text = HEAD + 'local D = {}\ndo\n' + CARDS + read('data_shapes.lua') + '\n' + read('data_decks.lua') + '\n' + read('data_frost.lua') + '\n' + read('data_boss.lua') + 'end\n\n'
     text += 'local E = (function()\n' + read('engine.lua') + 'return E\nend)()\n\n' + read('texts.lua') + '\n' + table
     assert text.count('@VERSION@') == 1
     return text.replace('@VERSION@', VERSION)

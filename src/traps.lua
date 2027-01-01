@@ -108,7 +108,8 @@ function TRAP.spring(world, fig, list)
       local spared = n ~= 0 and fig.team == "M" and LAID.has(board.figs, "spare", true)
       if spared then say(tx("hazard_spared", { name = fig.name, card = spared }), GOLD)
       elseif n and state.effects then
-        if n > 0 then hurt(fig, n, tx("hazard_why")) end
+        if n > 0 then ACT.harm({ fig }, n, tx("hazard_why")) end
+        if cancelled then return false end
       else
         broadcastToAll(tx("hazard_hand", { name = fig.name, list = n and tx("damage_n", { n = n }) or "?" }), GOLD)
         wait = true
@@ -137,7 +138,9 @@ function TRAP.spring(world, fig, list)
             remove(o, fig.obj)
             for _, e in ipairs(effects) do
               if fig.dead then break end
-              if e.name == "Damage" then hurt(fig, e.n, tx("trap_why"))
+              if e.name == "Damage" then
+                ACT.harm({ fig }, e.n, tx("trap_why"))
+                if cancelled then return false end
               elseif e.name == "Heal" then say("   " .. tx("trap_heal", { name = fig.name, result = healFigure(fig, e.n) }), GREEN)
               else
                 local done = spread({ fig }, { e.name }, e.n)
@@ -358,6 +361,17 @@ function put(world, k, kind, name, want)
     pause()
   end }
   return new
+end
+
+--- Ein Geländeteil ohne eigene Wirkung auf ein Feld legen. Rückgabe: Objekt oder nil
+function TRAP.tile(world, k, kind, name)
+  local f = world.board.occ[k]
+  if f and f.obj ~= nil then
+    -- wer dort steht, macht einen Augenblick Platz nach oben
+    local p = f.obj.getPosition()
+    lift({ posX = p.x, posY = p.y, posZ = p.z })
+  end
+  return put(world, k, kind, name, {})
 end
 
 --- Eine Karte lässt das Monster etwas hinlegen, möglichst nah an einem Gegner. Rückgabe: Feld (false = kein Platz oder abgebrochen) und true, wenn die

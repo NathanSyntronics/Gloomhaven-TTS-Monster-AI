@@ -4,7 +4,7 @@ An add-on cube for the mods [Gloomhaven Enhanced](https://steamcommunity.com/sha
 
 This is an unofficial fan project. You need Tabletop Simulator and one of the two mods. None of this is included here.
 
-> **Status:** This is version 3.1. Versions up to 3.0 have been in use in the real game, in multiplayer as well. The changes of 3.1, summons that act by themselves and most of the rules for Frosthaven have so far only been tried out in a simulation of the game. Reports about them are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
+> **Status:** This is version 3.2. Versions up to 3.0 have been in use in the real game, in multiplayer as well. The changes of 3.1 and 3.2, summons that act by themselves and most of the rules for Frosthaven have so far only been tried out in a simulation of the game. Reports about them are very welcome. If a figure behaves strangely, untick "Idle movement" or "Animations".
 
 ## What the cube does
 
@@ -13,9 +13,13 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - With "Autoplay" on, it starts by itself as soon as a monster group is next in the initiative tracker of the mod, and goes on until the characters can react: it stops at every attack.
 - It reads the open ability card of each monster and carries it out: move, attack, conditions, healing, shield, retaliate and elements.
 - It takes care of Wound, Regenerate, Stun, Immobilize and Disarm, and removes conditions that expire at the end of a turn.
+- It pushes and pulls: the figure slides to its new hex, and traps and hazardous terrain on the way take effect. If several hexes are equally good, you choose, or chance does.
+- It carries out everything else that an ability card says besides move and attack: damage without an attack, heals that depend on the damage dealt, damage that a monster does to itself, a last strike when it dies, mind control, a change between normal and elite. For damage without an attack it asks whether a character loses a card instead, and enters the rest.
+- If an attack has such an effect, the cube first waits until you have resolved the attack. The next click goes on.
+- It carries out the special actions of nearly all bosses in both games: it opens doors, lays terrain and tokens, teleports, moves the characters and summons what belongs to it. The few exceptions are listed under [Limits](#limits).
 - It springs the traps and hazardous terrain that a monster walks into: damage, healing and conditions come first, then the monster goes on and attacks, if it still can. Sprung traps leave the board, and Undo puts them back. A trap on which nothing is noted deals the trap damage of the scenario level. See [Traps with an effect of their own](#traps-with-an-effect-of-their-own).
 - It lets monsters summon other monsters and lets oozes split. It picks the hex by the rules and has the mod set up the figure, with the summon marker and the right hit points. For bosses it knows number and rank for 2, 3 and 4 characters. A summoned monster acts from the next round on.
-- It lays the traps that an ability card tells a monster to create: on the adjacent empty hex closest to an enemy, with the damage or the condition from the card. In Frosthaven it does the same with the obstacle and the water tile that some cards create, and it names the characters who suffer damage beside the new obstacle. Undo takes the pieces away again.
+- It lays the traps that an ability card tells a monster to create: on the adjacent empty hex closest to an enemy, with the damage or the condition from the card. In Frosthaven it does the same with the obstacle and the water tile that some cards create, and whoever stands beside the new obstacle suffers the damage. Undo takes the pieces away again.
 - It puts shield and retaliate from ability cards on the figures as markers. They stay until the end of the round, as the official FAQ has it. Attack bonuses are not shown, the cube remembers them and adds them up. If your table lacks the tokens for them, they stand beside the values of the figure, for example "+1" next to a shield.
 - When a monster loots, the coins or loot tokens within its range leave the board. Treasure chests stay.
 - It takes account of cards and items of the characters that change a monster's turn, for example Provoking Roar of the Brute. See [Cards that lie on the table](#cards-that-lie-on-the-table).
@@ -32,12 +36,12 @@ This is an unofficial fan project. You need Tabletop Simulator and one of the tw
 - Draw the modifier cards and deal the damage of attacks.
 - Everything a character does in answer to an attack: shield, retaliate, armour and the like.
 - Tell the cube the effect of a trap that you have built, if it does something else than the trap damage of the scenario level.
-- Move figures that are pushed or pulled. The cube marks the right hexes.
-- Place what a boss summons by rules of its own, and monsters that the scenario text brings into play.
+- Place monsters that the scenario text brings into play.
 - Remove killed monsters.
 - Apply the special rules of the scenario. The cube does not know them.
 - Move a monster that a card lets you control. The cube tells you when it is that monster's turn and waits.
-- Carry out some special actions of bosses. The cube tells you which ones. If they come in the middle of a turn, it waits for the green button and then goes on.
+- Whatever a monster or a boss does to your cards and items: losing a card or getting one back, for example. The cube tells you. The turn of a character under mind control is yours as well.
+- Carry out the few special actions that the cube does not know. It says so, and if they come in the middle of a turn, it waits for the green button and then goes on.
 - Play the turns of your summons, unless you have switched on "Summons act by themselves".
 - Play the turns of allies that the scenario brings along, then click their row in the tracker. "Autoplay" waits for that. If "Summons act by themselves" is on, the cube does it for those whose card says nothing but move and attack.
 
@@ -134,6 +138,7 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 
 ## Versions
 
+- **3.2** (1 January 2027): The cube carries out nearly everything that it used to announce only. Pushed and pulled figures move by themselves, and traps on their way take effect. Damage without an attack is entered after a question whether somebody loses a card instead. Heals that depend on the damage dealt, monsters that hurt themselves or strike once more when they die, and mind control are played. If an attack has such an effect, the cube waits until you have resolved the attack and goes on with the next click. New: the special actions of all bosses of Gloomhaven and nearly all of Frosthaven, see [Limits](#limits). Fixed: the last strike of a dying monster hits enemies only, a boss that covers three hexes is found on the map, and a long text on one card of Frosthaven no longer aborts the turn.
 - **3.1** (1 January 2027): Fixed: with "Replace cardboard standees only" switched off, the characters turned into stock figures of Tabletop Simulator. Now they get figures with moving limbs if the cube has some for them, and otherwise they keep the miniature of the mod. The switch is off at the start. When it is on, everything that already has a 3D miniature in the mod keeps it. A stock figure that somebody had chosen by hand with an older cube no longer counts where the cube has a figure with moving limbs. New: traps in Frosthaven can heal and give Regenerate. Many figures of our own table have a new form; like all figures, they are not part of this repository.
 - **3.0** (31 December 2026): Summons and companions of the characters can take their turns by themselves, with a switch of its own that is off at the start. Allies of a scenario do so as well if their card says nothing but move and attack. "Choose figures" and the exchange of figures now also reach the figures that a scenario brings along. Our own table has new ones for them; like all figures, they are not part of this repository.
 - **2.9** (31 December 2026): Monsters attack the allies that a scenario brings along, in both mods, and the objects that you have to protect in Frosthaven. The cube knows 20 more cards, 8 more items and 3 more summons that change a monster's turn, nearly all of them from Frosthaven. Bless and Curse for allied monsters go into the right deck. Fixed: in Frosthaven, monsters ignored allies whose figure is that of a monster.
@@ -163,6 +168,8 @@ If none of them helps, the monsters walk again, and the context menu of every mo
 - It was built with Gloomhaven Enhanced 1.3.6, Frosthaven Enhanced 2.5.3 and Tabletop Simulator 2.0, and tried out with a saved game of Gloomhaven Enhanced 1.3.13. Later versions of the mods may change things it relies on.
 - Animated figures: only monsters that also live in Gloomhaven are exchanged in Frosthaven Enhanced. All others keep their standees.
 - The list of cards and items that change a monster's turn was put together from the data of Gloomhaven Secretariat. It may have gaps, above all for Frosthaven.
+- Some actions stay with you, because they belong to a single scenario and need much more than a monster turn: in Frosthaven parts of scenarios 34, 83 and 109 and of one solo scenario. The last boss of Forgotten Circles, who plays two cards of its own in every round, is not supported either.
+- Undo takes back everything a boss has done, except that a door it has opened stays open.
 - Pieces that it does not know are reported in the chat and ignored.
 - The stuck bar cannot be reproduced in the simulation. If it still happens, please report it, best with a saved game: the cube notes there which remedies it has tried and what the game says about the figure.
 
@@ -183,6 +190,7 @@ This writes Monster-AI.json from the files in `src` and `tools`. It needs Python
 - `tools/panel_xml.py` draws the control panel.
 - `src/frost.lua` holds what is different in Frosthaven Enhanced.
 - `src/modbar.lua` puts the button into the interface of the mod.
+- `src/special.lua` carries out special actions of bosses and everything that follows an attack, with the actions themselves in `src/data_boss.lua`.
 - `src/traps.lua` springs traps and picks up loot, `src/laid.lua` knows the cards and items of the characters, `src/spawn.lua` lets monsters summon, `src/escort.lua` knows the allies and objects of a scenario, `src/crew.lua` plays the summons, `src/cure.lua` holds the remedies for stuck bars.
 - `tools/gen_decks.py` creates `src/data_decks.lua` from a copy of Gloomhaven Secretariat, `tools/gen_fh.py` does the same for Frosthaven with `src/data_frost.lua`. The second one also needs data from a saved game of the mod, which are not included.
 
